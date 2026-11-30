@@ -174,6 +174,10 @@ export const api = {
   reviewMeetingOpen: (taskId, roles) => req('POST', '/reviews/meetings/open', { task_id: taskId, roles: roles || ['product'] }),
   reviewMeetingClose: (discussionId, body) => req('POST', `/reviews/meetings/${discussionId}/close`, body),
   reviewTrace: (discussionId) => req('GET', `/reviews/meetings/${discussionId}/trace`),
+  // 人话清单裁决后，把终态点按 kind 写回原文档的决策章节（后端返回 written 明细）。
+  reviewWriteBack: (taskId, body) => req('POST', `/reviews/${taskId}/write-back`, body || {}),
+  // 文档写入端点（写回一般由 reviewWriteBack 完成，此处备后续单文档编辑用）。
+  writeTaskDoc: (id, kind, body) => req('PUT', `/tasks/${id}/doc?kind=${kind}`, body),
   listIdeas: (params) => req('GET', '/ideas' + (params ? '?' + new URLSearchParams(params).toString() : '')),
   getIdea: (id, params) => req('GET', `/ideas/${id}` + (params ? '?' + new URLSearchParams(params).toString() : '')),
   getIdeaCockpit: (id) => req('GET', `/ideas/${id}/cockpit`),

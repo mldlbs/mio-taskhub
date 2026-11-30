@@ -59,6 +59,11 @@ POINT_KINDS = ("section_gap", "fr_contract", "api_contract", "data_rule",
 ACTIONS = ("confirm", "amend", "reject", "decide", "test", "defer")
 TERMINAL = ("resolved", "rejected", "deferred")
 
+# 写回决策章节的终态中文标签（前端/文档统一口径）
+STATUS_LABEL = {'resolved': '采纳', 'rejected': '驳回', 'deferred': '暂缓'}
+WRITE_BACK_HEADING = '评审决策记录'
+_WRITE_BACK_SECTION_RE = re.compile(r'^## 评审决策记录[^\n]*\n.*?(?=^## |\Z)', re.M | re.S)
+
 # ── 评审视角分级（FR-3 无 LLM 时的规则兜底）──────────────────────────────
 # 问题：extract 只做"文档切片"，307 条里 high=0、why/suggestion 全空，
 #       人打开面板看到的是表格行原文，没法判断该评哪条。
@@ -201,6 +206,119 @@ def _apply_shortlist(points: list, existing: dict) -> dict:
     return selected
 
 
+# ── 人话 brief：把文档切片翻译成「待拍板卡片」─────────────────────────────
+# 只做呈现层转换，不改 claim/quote/risk，也不落新 DB 列（随序列化返回）。
+_ASK_BY_KIND = {
+    'nfr': '这条指标要不要作为验收标准？',
+    'decision_point': '这件事现在定还是延后？',
+    'error_contract': '这个错误码口径和调用方对齐了吗？',
+    'fr_contract': '这条 FR 契约要不要按当前口径定稿？',
+    'acceptance': '这条验收条件要不要纳入验收清单？',
+    'api_contract': '这个接口约定要不要按当前定义定稿？',
+    'functional': '这个接口行为要不要按当前定义定稿？',
+    'data_rule': '这条数据规则要不要按当前口径落地？',
+    'idempotency': '这个幂等/重试口径要不要按当前方案定稿？',
+    'compat': '这个兼容性口径要不要按当前方案确认？',
+    'scope_boundary': '这条范围边界要不要按当前定义确认？',
+    'risk_assumption': '这个假设/风险要不要现在处理？',
+    'premise': '这个前提要不要补证据后确认？',
+    'section_gap': '这条章节缺口要不要现在补齐口径？',
+    'risk': '这条风险要不要现在定处理方式？',
+}
+_RISK_BY_KIND = {
+    'nfr': '不定则验收无依据，上线后指标争议无法收口',
+    'decision_point': '不定则实现方与调用方各自理解，返工成本更高',
+    'error_contract': '口径不对齐会让调用方按错误码走错分支',
+    'acceptance': '不定则验收用例无法写，交付标准模糊',
+    'api_contract': '不定则接口实现与调用约定容易脱节',
+    'fr_contract': '不定则需求的边界与例外场景没人认账',
+    'data_rule': '不定则数据存储与字段口径会分叉',
+    'idempotency': '不定则重试与幂等实现会出现重复副作用',
+    'compat': '不定则兼容旧版本时容易踩坑',
+    'scope_boundary': '不定则做多做少都由实现方猜',
+    'premise': '不定则前提一旦不成立，结论会整体失效',
+    'risk_assumption': '不定则风险暴露时没人知道该找谁',
+    'section_gap': '不定则文档缺口会被带进实现',
+    'risk': '不定则风险没有处理责任人',
+}
+
+
+def _brief_topic(p: ReviewPoint) -> str:
+    """从 claim/quote 抽一个具体实体，供 options/risk 拼可执行文案。"""
+    text = '%s %s' % (p.claim or '', p.quote or '')
+    m = re.search(
+        r'(?:FR|NFR|AC|TC)\s*[-–]\s*\d+|\b[45]\d{2}\b|'
+        r'\b\d+(?:\.\d+)?\s*(?:%|ms|s|秒|分钟|小时)\b|[A-Za-z][A-Za-z0-9_]{1,15}[-–]\d+',
+        text, re.I)
+    if m:
+        topic = m.group(0).strip()
+        # 同一行若有阈值/时长，一并拼进 topic，让选项可直接执行
+        extra = re.search(r'\b\d+(?:\.\d+)?\s*(?:%|ms|s|秒|分钟|小时)\b', text)
+        if extra and extra.group(0).strip() not in topic:
+            topic = '%s %s' % (topic, extra.group(0).strip())
+        return topic
+    for src in ((p.claim or '').strip(), (p.quote or '').strip()):
+        frag = re.split(r'[，,。；;：:|]', src)[0].strip()
+        frag = frag[:16].strip(' -*/`')
+        if frag:
+            return frag
+    return '该事项'
+
+
+def _brief_evidence(p: ReviewPoint) -> str:
+    """取 claim/quote 的逐字片段（排除表格分隔符），why 必须引用原文。"""
+    src = (p.quote or '').strip() or (p.claim or '').strip()
+    frag = re.split(r'[|]', src)[0].strip()
+    frag = re.sub(r'\s+', ' ', frag)
+    if not frag:
+        frag = (p.claim or '').strip()[:48]
+    if len(frag) > 48:
+        frag = frag[:48] + '…'
+    return frag or '原文片段'
+
+
+def _brief_options(p: ReviewPoint, topic: str) -> list:
+    """选项必须能执行且带 claim 关键词，不给「采纳/修改/驳回」空壳。"""
+    if p.kind == 'decision_point':
+        return [
+            {'label': f'现在就定「{topic}」', 'note': '本轮给出结论并写入原文档'},
+            {'label': f'延后「{topic}」到下一轮', 'note': '本轮不定，明确下一轮时间与责任人'},
+            {'label': f'指定责任人后再定「{topic}」', 'note': '先补依据，由责任人给出最终口径'},
+        ]
+    if p.kind == 'error_contract':
+        return [
+            {'label': f'与调用方对齐「{topic}」后定稿', 'note': '确认调用方错误分支按此口径实现'},
+            {'label': f'调整「{topic}」口径再定稿', 'note': '修改错误码/处理方式并同步调用方'},
+            {'label': f'暂缓「{topic}」', 'note': '本轮不定，待联调确认后再拍板'},
+        ]
+    return [
+        {'label': f'按当前口径定稿「{topic}」', 'note': '采纳文档现有写法，直接写入验收/契约'},
+        {'label': f'补充边界后采纳「{topic}」', 'note': f'先明确{topic}的边界或依据，再定稿'},
+        {'label': f'暂缓「{topic}」', 'note': '本轮不定，留待下一轮评审再拍板'},
+    ]
+
+
+def build_brief(p: ReviewPoint) -> dict:
+    """把一条评审切片翻译成人话「待拍板卡片」（纯函数，无副作用）。"""
+    topic = _brief_topic(p)
+    kind = p.kind or ''
+    ask = _ASK_BY_KIND.get(kind, '这条事项要不要现在拍板定稿？')
+    risk = '%s：%s' % (topic, _RISK_BY_KIND.get(
+        kind, '不定则后续实现口径不一致，返工成本上升'))
+    evidence = _brief_evidence(p)
+    why = '原文「%s」直接涉及%s，不拍板就没有统一口径。' % (evidence, topic)
+    return {
+        'ask': ask,
+        'risk': risk,
+        'options': _brief_options(p, topic),
+        'why': why,
+        'source': {
+            'kind': p.source_kind or '', 'path': p.source_path or '',
+            'anchor': p.anchor or '',
+        },
+    }
+
+
 def _serialize_point(p: ReviewPoint) -> dict:
     return {
         'id': p.id,
@@ -216,6 +334,7 @@ def _serialize_point(p: ReviewPoint) -> dict:
         'anchor': p.anchor,
         'claim': p.claim,
         'quote': p.quote,
+        'brief': build_brief(p),
         'why_it_matters': p.why_it_matters,
         'risk_level': p.risk_level,
         'suggested_action': p.suggested_action,
@@ -490,8 +609,8 @@ def decide_point(point_id: str, body: dict, db: Session = Depends(get_session)):
     _check_reviewer(p, reviewer)
     if p.status in TERMINAL:
         _err(409, f'评审点已终态（status={p.status}）。你要做的是：查 GET 确认历史，勿重复裁决')
-    if p.status not in ('shortlisted', 'discussing'):
-        _err(409, f'评审点尚未入会（status={p.status}）。你要做的是：先 PATCH shortlist 或 open meeting')
+    if p.status not in ('candidate', 'shortlisted', 'discussing'):
+        _err(409, f'评审点当前不可裁决（status={p.status}）。你要做的是：确认该点仍在候选/入会状态')
 
     action = body.get('action')
     if action not in ACTIONS:
@@ -508,6 +627,10 @@ def decide_point(point_id: str, body: dict, db: Session = Depends(get_session)):
     p.updated_at = _now()
     if action in ('reject', 'defer'):
         p.reject_reason = rationale
+    # rationale 即评审人批注原话，原样存入 annotations（写回时直接消费，不用模板覆盖）
+    if rationale:
+        note = {'type': 'note', 'author': reviewer, 'text': rationale, 'at': _iso(_now())}
+        p.annotations = list(p.annotations or []) + [note]
     db.add(p)
 
     decision_id = None
@@ -534,18 +657,21 @@ def decide_point(point_id: str, body: dict, db: Session = Depends(get_session)):
         db.flush()
         p.tc_refs = (p.tc_refs or []) + [st.id]
 
-    msg = DiscussionMessage(
-        discussion_id=p.meeting_id or '', author=reviewer,
-        role=str(body.get('role') or 'product'),
-        content=f'[{action}] {p.id} {p.claim}｜理由：{rationale or "无"}',
-    )
-    db.add(msg)
-    db.flush()
+    # 不开会直裁时 meeting_id 为空：不写 discussion_id='' 的脏消息
+    msg = None
+    if p.meeting_id:
+        msg = DiscussionMessage(
+            discussion_id=p.meeting_id, author=reviewer,
+            role=str(body.get('role') or 'product'),
+            content=f'[{action}] {p.id} {p.claim}｜理由：{rationale or "无"}',
+        )
+        db.add(msg)
+        db.flush()
     emit_event(db, type='review_decided', entity='review_point', entity_id=p.id,
                payload={'action': action, 'status': p.status, 'decision_id': decision_id})
     db.commit()
     return {'id': p.id, 'status': p.status, 'decision_id': decision_id,
-            'message_id': str(msg.id)}
+            'message_id': str(msg.id) if msg else None}
 
 
 # ── 18.6 meeting open ─────────────────────────────────────────────────────
@@ -690,3 +816,108 @@ def meeting_trace(discussion_id: str, point_id: str | None = None,
             'reviewer': p.reviewer, 'decided_at': _iso(p.decided_at),
         })
     return {'discussion_id': discussion_id, 'trace': trace, 'count': len(trace)}
+
+
+# ── 18.9 write-back：评审决策写回原文档 ───────────────────────────────────
+
+def _note_text(p: ReviewPoint) -> str:
+    """批注原话：优先 annotations 的 note.text，兼容历史 reject_reason。"""
+    for a in reversed(p.annotations or []):
+        if isinstance(a, dict) and a.get('type') == 'note' and a.get('text'):
+            return str(a['text'])
+    return str(p.reject_reason or '') or '—'
+
+
+def _md_cell(text) -> str:
+    """表格单元格转义，避免原文里的 | / 换行破坏 Markdown 表格。"""
+    return str(text or '').replace('|', '\\|').replace('\n', ' ').replace('\r', ' ')
+
+
+def _decision_section(points: list, date_str: str) -> str:
+    """按 kind 生成 `## 评审决策记录（date）` 章节（表格逐行=一条终态点）。"""
+    lines = [
+        f'## {WRITE_BACK_HEADING}（{date_str}）',
+        '',
+        '由研发评审会自动生成，理由为评审人批注原话。',
+        '',
+        '| 编号 | 待拍板事项 | 结论 | 理由 | 出处 |',
+        '|---|---|---|---|---|',
+    ]
+    for p in points:
+        brief = build_brief(p)
+        ask = brief.get('ask') or p.claim or ''
+        src = '%s · %s' % (p.source_kind or '', p.anchor or '')
+        lines.append('| %s | %s | %s | %s | %s |' % (
+            _md_cell(p.id), _md_cell(ask),
+            _md_cell(STATUS_LABEL.get(p.status, p.status)),
+            _md_cell(_note_text(p)), _md_cell(src)))
+    return '\n'.join(lines) + '\n'
+
+
+@router.post('/{task_id}/write-back')
+def write_back(task_id: str, body: dict, db: Session = Depends(get_session)):
+    """把已裁决评审点按 kind 写回原文档的「评审决策记录」章节（幂等替换）。"""
+    from mio_taskhub.api.task_documents import write_task_doc
+
+    t = _task_or_404(task_id, db)
+    payload = body or {}
+
+    terminal = db.exec(select(ReviewPoint).where(
+        ReviewPoint.task_id == task_id, ReviewPoint.status.in_(TERMINAL)
+    ).order_by(ReviewPoint.seq)).all()
+    if not terminal:
+        _err(422, '还没有已裁决的评审点。你要做的是：先逐条给出结论再写回')
+
+    by_kind = {}
+    for p in terminal:
+        by_kind.setdefault(p.source_kind or '', []).append(p)
+
+    requested = payload.get('kinds')
+    if requested is None:
+        kinds = list(by_kind.keys())
+        skipped = []
+    else:
+        if not isinstance(requested, list) or not requested:
+            _err(422, 'kinds 必须是非空数组。你要做的是：传 ["requirement","spec","api"] 的子集')
+        if any(k not in EXTRACT_KINDS for k in requested):
+            _err(422, 'kinds 含不支持的类型。你要做的是：只用 %s' % '/'.join(EXTRACT_KINDS))
+        kinds = list(dict.fromkeys(requested))
+        skipped = [k for k in kinds if not by_kind.get(k)]
+        kinds = [k for k in kinds if by_kind.get(k)]
+
+    date_str = _now().strftime('%Y-%m-%d')
+    sections = {k: _decision_section(by_kind[k], date_str) for k in kinds}
+
+    # 先把正文读入、章节算好（纯读），再进入会自行 commit 的 write_task_doc
+    plans = []
+    for k in kinds:
+        content, _rel, _state = _doc_content(t, k)
+        section = sections[k]
+        replaced, n = _WRITE_BACK_SECTION_RE.subn(section.rstrip() + '\n', content or '')
+        if n:
+            new_content = replaced
+        else:
+            sep = '' if (not content or content.endswith('\n')) else '\n'
+            new_content = (content or '') + sep + section
+        plans.append((k, new_content))
+
+    db.flush()
+    written = []
+    for k, new_content in plans:
+        r = write_task_doc(task_id, {'content': new_content, 'mode': 'overwrite',
+                                     'overwrite': True}, kind=k, db=db)
+        written.append({'kind': k, 'path': r.get('path') or doc_path_of(t, k),
+                        'point_count': len(by_kind[k])})
+
+    emit_event(db, type='review_write_back', entity='task', entity_id=task_id,
+               payload={'written': written})
+    db.commit()
+    return {
+        'task_id': task_id,
+        'written': written,
+        'decision_record': {
+            'heading': '%s（%s）' % (WRITE_BACK_HEADING, date_str),
+            'sections': sections,
+        },
+        'skipped_kinds': skipped,
+    }
