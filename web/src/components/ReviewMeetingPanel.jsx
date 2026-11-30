@@ -71,6 +71,8 @@ export default function ReviewMeetingPanel({ task, onClose }) {
   const [noteErr, setNoteErr] = useState({})
   const [expanded, setExpanded] = useState({})
   const [picked, setPicked] = useState({})
+  // 本次会话裁决过的点：始终置顶保留，让用户立刻看到结论，不因 307 点里未裁决太多而被挤出列表。
+  const [touched, setTouched] = useState([])
 
   const load = useCallback(async () => {
     if (!task?.id) return
@@ -104,15 +106,18 @@ export default function ReviewMeetingPanel({ task, onClose }) {
 
   useEffect(() => { load() }, [load])
 
-  // 默认清单：未裁决优先，再用最近裁决的点补足，最多 10 条。
+  // 默认清单：本次刚裁决的点置顶（始终可见），再补未裁决点，最后用最近裁决点补足，最多 10 条。
   const visible = useMemo(() => {
-    const undecided = points.filter(p => !TERMINAL.includes(p.status))
-    const recent = points.filter(p => TERMINAL.includes(p.status))
+    const byId = new Map(points.map(p => [p.id, p]))
+    const touchedSet = new Set(touched)
+    const justDecided = touched.map(id => byId.get(id)).filter(p => p && TERMINAL.includes(p.status))
+    const undecided = points.filter(p => !TERMINAL.includes(p.status) && !touchedSet.has(p.id))
+    const recent = points.filter(p => TERMINAL.includes(p.status) && !touchedSet.has(p.id))
       .slice().sort((a, b) => decidedAt(b).localeCompare(decidedAt(a)))
-    return [...undecided, ...recent].slice(0, LIST_LIMIT)
-  }, [points])
+    return [...justDecided, ...undecided, ...recent].slice(0, LIST_LIMIT)
+  }, [points, touched])
 
-  const decidedCount = visible.filter(p => TERMINAL.includes(p.status)).length
+  const decidedCount = visible.filter(p => TERMINAL.includes(p.status) && touched.includes(p.id)).length
   const noPoints = !loading && !points.length
 
   const extract = async () => {
@@ -151,6 +156,7 @@ export default function ReviewMeetingPanel({ task, onClose }) {
     setNoteErr(x => ({ ...x, [p.id]: '' }))
     try {
       await api.reviewDecide(p.id, body)
+      setTouched(x => x.includes(p.id) ? x : [...x, p.id])
       setDraft(x => ({ ...x, [p.id]: '' }))
       setPicked(x => ({ ...x, [p.id]: null }))
       await load()
@@ -193,9 +199,9 @@ export default function ReviewMeetingPanel({ task, onClose }) {
           </div>
           <div className="rm-head__stats">
             <span className="rm-progress">
-              已定 <b>{decidedCount}/{visible.length}</b>
+              本轮已定 <b>{decidedCount}</b> 条
               <span className="rm-progress__bar">
-                <i style={{ width: `${visible.length ? Math.round(decidedCount / visible.length * 100) : 0}%` }} />
+                <i style={{ width: `${Math.min(100, decidedCount / LIST_LIMIT * 100)}%` }} />
               </span>
             </span>
           </div>
