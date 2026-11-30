@@ -91,6 +91,15 @@
 - 每条裁决即时写库，刷新不丢；会议内可 undo 单条裁决并写审计日志。
 - 转 Decision 由 `POST /decisions` 完成：`question=claim` 原文、`options` 来自 suggested_action 变体、`context=why_it_matters + quote`、`source=RP-{id}`；Decision resolved 后异步回写点，`status` 转 resolved。
 
+### 2.4.1 一页式重构（2026-11-30，v23）
+
+产品专家团诊断"不好用"根因＝问题定义错（全量抽取 vs 发现待拍板点）＋ 方案错配（多人会议是伪需求）＋ 验证缺失。用户拍板跳过假门实验、直接重构。形态：≤10 建议值 + 会议按需开 + 决策写回原文档。
+
+- **人话 brief**：`build_brief(p)` 纯函数把文档切片翻成待拍板卡片 `{ask, risk, options, why, source}`；只派生、不改 claim/quote/dedup_key（保住 H5 22/49 口径与可追溯）。`_serialize_point` 增 `brief` 字段，前端直接消费。
+- **状态门槛放宽**：candidate/shortlisted/discussing 均可直裁，不必先开会；不开会直裁不写 `discussion_id=''` 脏消息，`message_id=null`。
+- **批注原话**：rationale 原样存 `annotations[note]={author,text,at}`，写回决策记录时消费，不再用模板理由覆盖。前端一页清单默认 ≤10 条，`touched` 态让本次裁决点置顶可见（307 点任务里裁决点不会被未裁决点挤出列表）。
+- **删减**：六动作折叠为圈定方案/采纳/驳回/暂缓；关会模板套话（buildReview 的 risks/divergences/suggestions）移除；会议降为可选入口。`add/decide/test/amend` 后端兼容保留但前端不暴露。
+
 ### 2.5 关会编排（FR-12~15）
 
 - 门控检查：所有 shortlist 点 ∈ {resolved, rejected, deferred}；`decisions≥2`（宽口径）；`action_items≥1`。不满足 → 409 并列出缺口清单。
@@ -107,6 +116,15 @@
 - `review_id` / `decision_id` 为 P0 字段（2026-11-26 拍板提级），不依赖"单会议"假设。
 - 写操作校验顺序固定：404 → 所有权 → 状态；每步返回对应业务码与人话提示。
 - 审计日志：每次状态迁移写 from/to/actor/timestamp，只增不改。
+
+### 2.6.1 决策写回（2026-11-30，v23）
+
+`POST /reviews/{task_id}/write-back` 把终态评审点按 `source_kind` 分组写回原文档：
+
+- 章节标题 `## 评审决策记录（YYYY-MM-DD）`，表格逐行 = 一条终态点（编号/待拍板事项/结论/理由/出处）；理由取 `annotations[note].text`，兼容历史 `reject_reason`。
+- 幂等：正则匹配同名章节 → 替换；无同名章节 → 追加文末。表格单元格转义 `|` 与换行，避免破坏 Markdown。
+- 落盘经 `write_task_doc`（mode=overwrite/overwrite=true），path_guard 生效；不做文档质量门（属评审产出，非初始文档）。
+- 不改文档状态、不改任务 stage；发 `review_write_back` 事件。无终态点 → 422。
 
 ### 2.7 失败降级路径
 

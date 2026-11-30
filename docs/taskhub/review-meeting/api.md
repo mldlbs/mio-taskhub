@@ -4,11 +4,11 @@
 
 | 项 | 值 |
 |---|---|
-| 文档版本 | v1.1 |
-| 最后更新 | 2026-11-26 16:06 |
+| 文档版本 | v1.2 |
+| 最后更新 | 2026-11-30 16:01 |
 | 状态 | approved |
 | 负责人 | 产品管理专家团 |
-| 适用范围 | 研发评审会的 8 个 REST 端点；调用方为 Web 前端与 agent（经 HTTP） |
+| 适用范围 | 研发评审会的 9 个 REST 端点；调用方为 Web 前端与 agent（经 HTTP） |
 | 明确不含 | MCP 工具签名（见 mcp_server.py）、内部 DB 直连、既有 decisions/reviews 端点本体 |
 
 > 每个接口的每个参数、每个响应字段、每个错误码都给出位置/类型/必填/默认/约束/示例。
@@ -294,7 +294,17 @@ curl -s -X POST "http://127.0.0.1:48620/api/v1/reviews/extract" \
 | total | integer | 是 | 匹配总数 | 11 |
 | page | integer | 是 | 当前页 | 1 |
 | size | integer | 是 | 每页条数 | 50 |
-| items | array | 是 | 评审点数组，每项含 15 P0 字段 + decision_id | [{"id":"RP-a20f3f9f-01"}] |
+| items | array | 是 | 评审点数组，每项含 15 P0 字段 + decision_id + brief（v1.2） | [{"id":"RP-a20f3f9f-01"}] |
+
+`items[].brief`（v1.2，人话待拍板卡片，由 `build_brief` 纯函数从 claim/quote 派生，不改原字段）：
+
+| 字段 | 类型 | 必填 | 说明 | 示例 |
+|------|------|------|------|------|
+| ask | string | 是 | 一句话人话问句 | 这条指标要不要作为验收标准？ |
+| risk | string | 是 | 一句话说清不定的后果 | NFR-1 8s：不定则口径不一致返工 |
+| options | array | 是 | 2-3 个可执行选项，每项 {label, note} | [{"label":"按当前口径定稿","note":"采纳现有写法"}] |
+| why | string | 是 | 引用原文的一句话依据 | 原文「…」直接涉及 NFR-1 |
+| source | object | 是 | {kind, path, anchor} | {"kind":"requirement","anchor":"5. 非功能需求 列L2"} |
 
 #### 错误码
 
@@ -409,7 +419,7 @@ curl -s -X POST "http://127.0.0.1:48620/api/v1/reviews/extract" \
 | id | string | 是 | 点 ID | RP-a20f3f9f-01 |
 | status | string | 是 | 裁决后状态 | rejected |
 | decision_id | string \| null | 否 | 转 Decision 时返回 | — |
-| message_id | string | 是 | 写入的 DiscussionMessage ID | msg-3f2a |
+| message_id | string \| null | 是 | 写入的 DiscussionMessage ID；不开会直裁（meeting_id 为空）时为 null，不写脏消息 | msg-3f2a / null |
 
 #### 错误码
 
@@ -419,6 +429,9 @@ curl -s -X POST "http://127.0.0.1:48620/api/v1/reviews/extract" \
 | 403 | FORBIDDEN | 非主审 | 越权 | 检查归属 |
 | 409 | CONFLICT | 点已终态 | 重复裁决 | 查 GET 确认历史 |
 | 422 | VALIDATION_ERROR | 理由为空 | reject/defer 未填 rationale | 你要做的是：填写至少 8 字的驳回理由 |
+
+- 状态门槛（v1.2）：candidate / shortlisted / discussing 均可直接裁决，无需先开会（对齐一页式清单交互）。
+- 批注原话：rationale 原样存 `annotations[note]`（author/text/at），写回决策记录时消费此字段，不用模板覆盖。
 
 #### 示例
 
@@ -541,6 +554,58 @@ curl -s -X POST "http://127.0.0.1:48620/api/v1/reviews/extract" \
 
 响应（200）：`{"discussion_id":"7c1e...","trace":[{"id":"RP-a20f3f9f-07","quote":"decider 自报，无角色区分","anchor":"§4 L58","version":"sha256:9f3a...","status":"deferred","decision_id":"d-1a2b","subtask_ids":[]}],"count":1}`
 
+### 18.9 POST /api/v1/reviews/{task_id}/write-back —— 决策记录写回原文档（v1.2）
+
+- 用途：把已裁决（采纳/驳回/暂缓）的评审点按 kind 汇总成「评审决策记录」表格，幂等写回原文档正文
+- 权限：主审
+- 幂等：是（同章节重复写替换，不叠加；章节标题 `## 评审决策记录` + 日期）
+- 副作用：修改原文档正文（经 `write_task_doc`，path_guard 生效；不做文档质量门，属评审产出）
+- 关联状态：任意（不写回文档状态、不改任务 stage）
+- 理由来源：评审人批注原话（`annotations[note].text`），兼容历史 `reject_reason`
+
+#### 请求参数
+
+| 参数 | 位置 | 类型 | 必填 | 默认 | 约束 | 说明 | 示例 |
+|------|------|------|------|------|------|------|------|
+| task_id | path | string | 是 | — | 任务 id | 任务 ID | a20f3f9f |
+| kinds | body | array | 否 | 全部有终态点的 kind | requirement/spec/api/decision 子集 | 指定写回哪些文档 | ["requirement","spec"] |
+| reviewer | body | string | 否 | user | ≤64 字符 | 裁决人 | user |
+
+#### 响应字段
+
+| 字段 | 类型 | 必填 | 说明 | 示例 |
+|------|------|------|------|------|
+| task_id | string | 是 | 任务 ID | a20f3f9f |
+| written | array | 是 | 已写回清单，每项 {kind, path, point_count} | [{"kind":"requirement","path":"docs/.../requirement.md","point_count":13}] |
+| decision_record | object | 是 | {heading, sections}；heading=章节标题，sections=按 kind 的章节正文 | {"heading":"评审决策记录（2026-11-30）","sections":{...}} |
+| skipped_kinds | array | 是 | 指定但无终态点、被跳过的 kind | ["api"] |
+
+#### 错误码
+
+| HTTP | 业务码 | 含义 | 触发条件 | 处理建议 |
+|------|--------|------|---------|---------|
+| 404 | TASK_NOT_FOUND | 任务不存在 | 校验顺序第一步 | 核对 task_id |
+| 422 | VALIDATION_ERROR | kinds 非法或空 | kinds 非数组/含不支持类型 | 你要做的是：传 requirement/spec/api/decision 子集 |
+| 422 | NO_TERMINAL_POINTS | 无已裁决点 | 该 task 无任何终态评审点 | 你要做的是：先逐条给出结论再写回 |
+
+#### 示例
+
+请求：`curl -s -X POST ".../reviews/a20f3f9f/write-back" -H "Content-Type: application/json" -d '{"reviewer":"user"}'`
+
+响应（200）：`{"task_id":"a20f3f9f","written":[{"kind":"requirement","path":"docs/taskhub/review-meeting/requirement.md","point_count":13}],"decision_record":{"heading":"评审决策记录（2026-11-30）","sections":{"requirement":"## 评审决策记录（2026-11-30）\n..."}},"skipped_kinds":[]}`
+
+写回章节样表（追加到原文档末尾或替换同名章节）：
+
+```
+## 评审决策记录（2026-11-30）
+
+由研发评审会自动生成，理由为评审人批注原话。
+
+| 编号 | 待拍板事项 | 结论 | 理由 | 出处 |
+|---|---|---|---|---|
+| RP-a20f3f9f-17 | 这条章节缺口要不要现在补齐口径？ | 采纳 | 按当前口径定稿「场景 A（提取）」 | requirement · 3. 用户故事 列L3 |
+```
+
 ## 19. 兼容性与废弃策略
 
 - 破坏性变更：字段删除/改名、类型收窄、枚举删值、必填变严、状态码改义
@@ -554,6 +619,7 @@ curl -s -X POST "http://127.0.0.1:48620/api/v1/reviews/extract" \
 | 日期 | 契约版本 | 变更内容 | 类型 | 影响方 |
 |------|---------|---------|------|--------|
 | 2026-11-26 | v1.0 | 首版：8 端点、15 P0 字段、六动作、关会门控 | 新增 | Web 前端、agent MCP |
+| 2026-11-30 | v1.2 | 新增 §18.9 write-back；§18.2 items 增 brief；§18.5 状态门槛放宽 + message_id 可空 | 兼容变更（新增端点/字段） | Web 前端、agent MCP |
 
 ## 21. 附录
 
