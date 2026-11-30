@@ -1042,6 +1042,22 @@ async def taskhub_review_meeting(
     return _fmt({"error": "op 须为 open 或 close"})
 
 
+@_tool(name="taskhub_review_write_back", title="写回评审决策记录到原文档", method="POST", path="/reviews/{task_id}/write-back", read_only=False, destructive=False, desc="研发评审会收尾：把已裁决（采纳/驳回/暂缓）的评审点按 kind 汇总成「评审决策记录」表格，幂等写回原文档（同章节重复写会替换不叠加）。理由取用户批注原话。⚠️ 写回会修改原文档正文，必须由用户明确要求后调用；写回前先确认该裁决的点已是用户拍板的结论。")
+async def taskhub_review_write_back(
+    task_id: str = Field(description="任务 id", min_length=1, max_length=32),
+    kinds: str = Field(default="", description='文档类型 JSON 数组字符串，如 ["requirement","spec"]；留空写回所有有终态点的 kind', max_length=512),
+    reviewer: str = Field(default="user", description="裁决人", max_length=64),
+) -> str:
+    import json as _json
+    body: dict = {"reviewer": reviewer}
+    if kinds.strip():
+        try:
+            body["kinds"] = _json.loads(kinds)
+        except Exception:
+            return _fmt({"error": "kinds 必须是 JSON 数组字符串，如 [\"requirement\",\"spec\"]"})
+    return _fmt(await _request("POST", f"/reviews/{quote(task_id, safe='')}/write-back", body=body))
+
+
 def main():
     mcp.run()
 
