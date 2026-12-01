@@ -131,6 +131,10 @@ def infer_kind(text: str, title: str) -> str:
         return 'premise'
     if '超时' in title or '并发' in title or '性能' in title:
         return 'risk'
+    if '待拍板' in title or '决策' in title:
+        return 'decision_point'
+    if '风险假设' in title or '假设' in title:
+        return 'risk_assumption'
     if '依赖' in title or '待确认' in title or '遗留' in title or '风险' in title:
         return 'risk_assumption'
     if '接口' in title or '枚举' in title:

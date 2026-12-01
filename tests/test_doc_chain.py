@@ -92,3 +92,25 @@ def test_scaffold_subset_and_validation(tmp_path):
     tid2 = r2.json()['id']
     r3 = client.post(f'/api/v1/tasks/{tid2}/docs/scaffold', json={})
     assert r3.status_code == 400
+
+
+def test_scaffold_decision_and_risk_sections_extractable(tmp_path):
+    """requirement/spec 骨架带「待拍板决策」「风险假设」，其表格行可被提取成对应类型评审点。
+
+    这是 H5 命中率提升方案 A 的落点：让工程判断在写文档时就被记下，
+    规则提取才能在评审前命中，而不是等到评审现场才浮现。
+    """
+    from mio_taskhub.doc_chain import render_chain
+    from mio_taskhub.review.extract import extract_review_points
+
+    for kind in ('requirement', 'spec'):
+        tpl = render_chain(kind)
+        assert '待拍板决策' in tpl and '风险假设' in tpl
+        pts, _ = extract_review_points(tpl, '12345678')
+        kinds = [p['kind'] for p in pts]
+        assert 'decision_point' in kinds, f'{kind} 骨架未提取出待拍板点'
+        assert 'risk_assumption' in kinds, f'{kind} 骨架未提取出风险假设点'
+        # 指引注释不应被提取成评审点（噪音）：新增两章各只贡献 1 个真实点。
+        # 按 section 精确过滤——spec 既有「依赖」章节也会产出 risk_assumption，不在本次统计范围。
+        from_new = [p for p in pts if '待拍板决策' in p['section'] or '风险假设' in p['section']]
+        assert len(from_new) == 2, f'{kind} 新增章节贡献了 {len(from_new)} 点，期望 2（无注释噪音）'
