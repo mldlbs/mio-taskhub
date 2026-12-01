@@ -277,6 +277,14 @@ def _brief_evidence(p: ReviewPoint) -> str:
     return frag or '原文片段'
 
 
+def _section_gap_ask(p: ReviewPoint) -> str:
+    """section_gap 的事项列直接用原文命题（claim），避免同类点全显示同一句通用问句。"""
+    src = re.sub(r'\s+', ' ', (p.claim or '').strip()).strip(' -*/`|')
+    if not src:
+        src = re.sub(r'\s+', ' ', (p.quote or '').strip()).strip(' -*/`|')
+    return src or _ASK_BY_KIND['section_gap']
+
+
 def _brief_options(p: ReviewPoint, topic: str) -> list:
     """选项必须能执行且带 claim 关键词，不给「采纳/修改/驳回」空壳。"""
     if p.kind == 'decision_point':
@@ -302,7 +310,8 @@ def build_brief(p: ReviewPoint) -> dict:
     """把一条评审切片翻译成人话「待拍板卡片」（纯函数，无副作用）。"""
     topic = _brief_topic(p)
     kind = p.kind or ''
-    ask = _ASK_BY_KIND.get(kind, '这条事项要不要现在拍板定稿？')
+    ask = _section_gap_ask(p) if kind == 'section_gap' else _ASK_BY_KIND.get(
+        kind, '这条事项要不要现在拍板定稿？')
     risk = '%s：%s' % (topic, _RISK_BY_KIND.get(
         kind, '不定则后续实现口径不一致，返工成本上升'))
     evidence = _brief_evidence(p)

@@ -139,6 +139,13 @@ class TestBrief:
         assert '对齐' in eb['ask']
         assert '422' in ' '.join(o['label'] + o['note'] for o in eb['options'])
 
+        gap_claim = '解析在 Java 侧生成点位清单时完成，结果固化缓存；运行时直接用海康码，不依赖国标码。'
+        gap = ReviewPoint(kind='section_gap', claim=gap_claim, quote=gap_claim,
+                          source_kind='spec', source_path='spec.md', anchor='需求修订 列L4')
+        gb = build_brief(gap)
+        assert gb['ask'] == gap_claim
+        assert '章节缺口要不要' not in gb['ask']
+
 
 class TestDecideWithoutMeeting:
     def test_candidate_can_decide_without_dirty_message(self, tmp_path):
@@ -217,6 +224,9 @@ class TestWriteBack:
         assert '采纳' in text and '驳回' in text
         assert r1 in text and r2 in text
         assert 'spec ·' in text
+        with Session(engine) as s:
+            gap_claim = s.get(ReviewPoint, ids[0]).claim
+        assert gap_claim in text  # section_gap 的事项列用原文命题，不是通用问句
         # 原文档正文仍在（追加而非覆盖全文）
         assert '## 1. 文档信息' in text
 

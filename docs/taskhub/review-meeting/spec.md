@@ -121,7 +121,7 @@
 
 `POST /reviews/{task_id}/write-back` 把终态评审点按 `source_kind` 分组写回原文档：
 
-- 章节标题 `## 评审决策记录（YYYY-MM-DD）`，表格逐行 = 一条终态点（编号/待拍板事项/结论/理由/出处）；理由取 `annotations[note].text`，兼容历史 `reject_reason`。
+- 章节标题 `## 评审决策记录（YYYY-MM-DD）`，表格逐行 = 一条终态点（编号/待拍板事项/结论/理由/出处）；理由取 `annotations[note].text`，兼容历史 `reject_reason`；`section_gap` 的「待拍板事项」列直接取该点 `claim` 原文命题，不再输出通用问句。
 - 幂等：正则匹配同名章节 → 替换；无同名章节 → 追加文末。表格单元格转义 `|` 与换行，避免破坏 Markdown。
 - 落盘经 `write_task_doc`（mode=overwrite/overwrite=true），path_guard 生效；不做文档质量门（属评审产出，非初始文档）。
 - 不改文档状态、不改任务 stage；发 `review_write_back` 事件。无终态点 → 422。
