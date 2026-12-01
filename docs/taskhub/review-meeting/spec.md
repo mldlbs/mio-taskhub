@@ -95,7 +95,7 @@
 
 产品专家团诊断"不好用"根因＝问题定义错（全量抽取 vs 发现待拍板点）＋ 方案错配（多人会议是伪需求）＋ 验证缺失。用户拍板跳过假门实验、直接重构。形态：≤10 建议值 + 会议按需开 + 决策写回原文档。
 
-- **人话 brief**：`build_brief(p)` 纯函数把文档切片翻成待拍板卡片 `{ask, risk, options, why, source}`；只派生、不改 claim/quote/dedup_key（保住 H5 22/49 口径与可追溯）。`_serialize_point` 增 `brief` 字段，前端直接消费。
+- **人话 brief**：`build_brief(p)` 纯函数把文档切片翻成待拍板卡片 `{ask, risk, options, why, source}`；只派生、不改 claim/quote/dedup_key（保住 H5 22/49 口径与可追溯）。`ask` 统一取 `claim` 原文命题（`quote` 兜底、再兜底 kind 模板句），所有 kind 同一口径，kind 语义由 `risk`/`options` 承载。`_serialize_point` 增 `brief` 字段，前端直接消费。
 - **状态门槛放宽**：candidate/shortlisted/discussing 均可直裁，不必先开会；不开会直裁不写 `discussion_id=''` 脏消息，`message_id=null`。
 - **批注原话**：rationale 原样存 `annotations[note]={author,text,at}`，写回决策记录时消费，不再用模板理由覆盖。前端一页清单默认 ≤10 条，`touched` 态让本次裁决点置顶可见（307 点任务里裁决点不会被未裁决点挤出列表）。
 - **删减**：六动作折叠为圈定方案/采纳/驳回/暂缓；关会模板套话（buildReview 的 risks/divergences/suggestions）移除；会议降为可选入口。`add/decide/test/amend` 后端兼容保留但前端不暴露。
@@ -121,7 +121,7 @@
 
 `POST /reviews/{task_id}/write-back` 把终态评审点按 `source_kind` 分组写回原文档：
 
-- 章节标题 `## 评审决策记录（YYYY-MM-DD）`，表格逐行 = 一条终态点（编号/待拍板事项/结论/理由/出处）；理由取 `annotations[note].text`，兼容历史 `reject_reason`；`section_gap` 的「待拍板事项」列直接取该点 `claim` 原文命题，不再输出通用问句。
+- 章节标题 `## 评审决策记录（YYYY-MM-DD）`，表格逐行 = 一条终态点，列为编号/待拍板事项/结论/理由/Decision/出处；理由取 `annotations[note].text`，兼容历史 `reject_reason`；所有 kind 的「待拍板事项」列统一取该点 `claim` 原文命题（`quote` 兜底），不再输出通用问句；Decision 列取 `review_point.decision_id`（仅 `action=decide` 创建实体），无关联显示 `—`。
 - 幂等：正则匹配同名章节 → 替换；无同名章节 → 追加文末。表格单元格转义 `|` 与换行，避免破坏 Markdown。
 - 落盘经 `write_task_doc`（mode=overwrite/overwrite=true），path_guard 生效；不做文档质量门（属评审产出，非初始文档）。
 - 不改文档状态、不改任务 stage；发 `review_write_back` 事件。无终态点 → 422。

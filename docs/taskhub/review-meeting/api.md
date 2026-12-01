@@ -300,7 +300,7 @@ curl -s -X POST "http://127.0.0.1:48620/api/v1/reviews/extract" \
 
 | 字段 | 类型 | 必填 | 说明 | 示例 |
 |------|------|------|------|------|
-| ask | string | 是 | 一句话人话事项；`section_gap` 取原文命题（claim），保证写回事项列各点可区分 | 解析在 Java 侧生成点位清单时完成，结果固化缓存 |
+| ask | string | 是 | 原文命题（claim）优先，`quote` 兜底；所有 kind 统一，保证写回事项列各点可区分；kind 语义由 risk/options 承载 | 解析在 Java 侧生成点位清单时完成，结果固化缓存 |
 | risk | string | 是 | 一句话说清不定的后果 | NFR-1 8s：不定则口径不一致返工 |
 | options | array | 是 | 2-3 个可执行选项，每项 {label, note} | [{"label":"按当前口径定稿","note":"采纳现有写法"}] |
 | why | string | 是 | 引用原文的一句话依据 | 原文「…」直接涉及 NFR-1 |
@@ -562,6 +562,7 @@ curl -s -X POST "http://127.0.0.1:48620/api/v1/reviews/extract" \
 - 副作用：修改原文档正文（经 `write_task_doc`，path_guard 生效；不做文档质量门，属评审产出）
 - 关联状态：任意（不写回文档状态、不改任务 stage）
 - 理由来源：评审人批注原话（`annotations[note].text`），兼容历史 `reject_reason`
+- Decision 列：取评审点 `decision_id`（仅 `action=decide` 创建的 Decision 实体），无关联时显示 `—`
 
 #### 请求参数
 
@@ -601,9 +602,10 @@ curl -s -X POST "http://127.0.0.1:48620/api/v1/reviews/extract" \
 
 由研发评审会自动生成，理由为评审人批注原话。
 
-| 编号 | 待拍板事项 | 结论 | 理由 | 出处 |
-|---|---|---|---|---|
-| RP-a20f3f9f-17 | 场景 A（提取）：文档从 draft 推进到 review 且质量门通过 → 系统自动提取候选评审点 | 采纳 | 按当前口径定稿「场景 A（提取）」 | requirement · 3. 用户故事 列L3 |
+| 编号 | 待拍板事项 | 结论 | 理由 | Decision | 出处 |
+|---|---|---|---|---|---|
+| RP-a20f3f9f-17 | 场景 A（提取）：文档从 draft 推进到 review 且质量门通过 → 系统自动提取候选评审点 | 采纳 | 按当前口径定稿「场景 A（提取）」 | — | requirement · 3. 用户故事 列L3 |
+| RP-a20f3f9f-18 | 阈值口径未定，需与上游对账 | 暂缓 | 转 Decision 后由产品补证据 | d-7c1e9a2b | requirement · 4. 功能需求 表L6 |
 ```
 
 ## 19. 兼容性与废弃策略

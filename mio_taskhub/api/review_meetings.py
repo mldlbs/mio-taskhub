@@ -277,12 +277,12 @@ def _brief_evidence(p: ReviewPoint) -> str:
     return frag or '原文片段'
 
 
-def _section_gap_ask(p: ReviewPoint) -> str:
-    """section_gap 的事项列直接用原文命题（claim），避免同类点全显示同一句通用问句。"""
+def _ask_from_claim(p: ReviewPoint) -> str:
+    """所有 kind 的事项列统一用 claim 原文命题，避免同类点/跨 kind 全显示同一句通用问句。"""
     src = re.sub(r'\s+', ' ', (p.claim or '').strip()).strip(' -*/`|')
     if not src:
         src = re.sub(r'\s+', ' ', (p.quote or '').strip()).strip(' -*/`|')
-    return src or _ASK_BY_KIND['section_gap']
+    return src or _ASK_BY_KIND.get(p.kind or '', '这条事项要不要现在拍板定稿？')
 
 
 def _brief_options(p: ReviewPoint, topic: str) -> list:
@@ -310,8 +310,7 @@ def build_brief(p: ReviewPoint) -> dict:
     """把一条评审切片翻译成人话「待拍板卡片」（纯函数，无副作用）。"""
     topic = _brief_topic(p)
     kind = p.kind or ''
-    ask = _section_gap_ask(p) if kind == 'section_gap' else _ASK_BY_KIND.get(
-        kind, '这条事项要不要现在拍板定稿？')
+    ask = _ask_from_claim(p)
     risk = '%s：%s' % (topic, _RISK_BY_KIND.get(
         kind, '不定则后续实现口径不一致，返工成本上升'))
     evidence = _brief_evidence(p)
@@ -849,17 +848,18 @@ def _decision_section(points: list, date_str: str) -> str:
         '',
         '由研发评审会自动生成，理由为评审人批注原话。',
         '',
-        '| 编号 | 待拍板事项 | 结论 | 理由 | 出处 |',
-        '|---|---|---|---|---|',
+        '| 编号 | 待拍板事项 | 结论 | 理由 | Decision | 出处 |',
+        '|---|---|---|---|---|---|',
     ]
     for p in points:
         brief = build_brief(p)
         ask = brief.get('ask') or p.claim or ''
         src = '%s · %s' % (p.source_kind or '', p.anchor or '')
-        lines.append('| %s | %s | %s | %s | %s |' % (
+        decision = p.decision_id or '—'  # 仅 action=decide 创建 Decision，其余点展示占位
+        lines.append('| %s | %s | %s | %s | %s | %s |' % (
             _md_cell(p.id), _md_cell(ask),
             _md_cell(STATUS_LABEL.get(p.status, p.status)),
-            _md_cell(_note_text(p)), _md_cell(src)))
+            _md_cell(_note_text(p)), _md_cell(decision), _md_cell(src)))
     return '\n'.join(lines) + '\n'
 
 

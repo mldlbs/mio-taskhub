@@ -125,18 +125,22 @@ class TestBrief:
         nfr = ReviewPoint(kind='nfr', claim='NFR-1 超时 8s', quote='超时 8s',
                           source_kind='spec', source_path='spec.md', anchor='3.1')
         b = build_brief(nfr)
-        assert '验收标准' in b['ask']
+        assert b['ask'] == 'NFR-1 超时 8s'  # 所有 kind 的事项列统一用原文命题
+        assert '验收无依据' in b['risk']  # kind 语义仍在 risk/options，不丢
         assert '8s' in ' '.join(o['label'] + o['note'] for o in b['options'])
         assert '超时 8s' in b['why']
         assert b['source'] == {'kind': 'spec', 'path': 'spec.md', 'anchor': '3.1'}
 
         decision = ReviewPoint(kind='decision_point', claim='换算关系未定版',
                                quote='换算关系未定版')
-        assert '延后' in build_brief(decision)['ask']
+        db = build_brief(decision)
+        assert db['ask'] == '换算关系未定版'
+        assert '延后' in ' '.join(o['label'] for o in db['options'])
 
         err = ReviewPoint(kind='error_contract', claim='错误码 422 口径', quote='错误码 422')
         eb = build_brief(err)
-        assert '对齐' in eb['ask']
+        assert eb['ask'] == '错误码 422 口径'
+        assert '对齐' in eb['risk']
         assert '422' in ' '.join(o['label'] + o['note'] for o in eb['options'])
 
         gap_claim = '解析在 Java 侧生成点位清单时完成，结果固化缓存；运行时直接用海康码，不依赖国标码。'
@@ -219,7 +223,8 @@ class TestWriteBack:
         text = path.read_text(encoding='utf-8')
         assert text.count('## 评审决策记录') == 1
         assert '由研发评审会自动生成，理由为评审人批注原话' in text
-        assert '| 编号 | 待拍板事项 | 结论 | 理由 | 出处 |' in text
+        assert '| 编号 | 待拍板事项 | 结论 | 理由 | Decision | 出处 |' in text
+        assert '| — | spec ·' in text  # confirm/reject 无 Decision 实体，显示占位
         assert ids[0] in text and ids[1] in text
         assert '采纳' in text and '驳回' in text
         assert r1 in text and r2 in text
@@ -237,6 +242,23 @@ class TestWriteBack:
         text2 = path.read_text(encoding='utf-8')
         assert text2.count('## 评审决策记录') == 1
         assert r1 in text2 and r2 in text2
+
+    def test_write_back_shows_decision_id_for_decide_action(self, tmp_path):
+        tid, ids = _extract(tmp_path)
+        _force_candidate(ids)
+        options = [{'label': '按当前口径定稿', 'note': '验证 Decision 关联'}]
+        r = client.post('/api/v1/reviews/points/' + ids[0] + '/decide',
+                        json={'action': 'decide', 'options': options,
+                              'rationale': '转 Decision 验证写回关联'})
+        assert r.status_code == 200, r.text
+        decision_id = r.json()['decision_id']
+        assert decision_id
+
+        resp = client.post('/api/v1/reviews/' + tid + '/write-back',
+                           json={'kinds': ['spec']})
+        assert resp.status_code == 200, resp.text
+        text = (tmp_path / 'spec.md').read_text(encoding='utf-8')
+        assert decision_id in text  # action=decide 的 Decision id 进入写回表格
 
     def test_write_back_emits_event_and_skipped_kinds(self, tmp_path):
         tid, ids, (r1, r2) = self._prepare(tmp_path)
