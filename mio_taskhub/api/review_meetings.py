@@ -615,31 +615,36 @@ def decide_point(point_id: str, body: dict, db: Session = Depends(get_session)):
     p = _point_or_404(point_id, db)
     reviewer = str(body.get('reviewer') or body.get('actor') or 'user')
     _check_reviewer(p, reviewer)
-    if p.status in TERMINAL:
-        _err(409, f'评审点已终态（status={p.status}）。你要做的是：查 GET 确认历史，勿重复裁决')
-    if p.status not in ('candidate', 'shortlisted', 'discussing'):
-        _err(409, f'评审点当前不可裁决（status={p.status}）。你要做的是：确认该点仍在候选/入会状态')
-
     action = body.get('action')
     if action not in ACTIONS:
         _err(422, f'action 须为 {"/".join(ACTIONS)} 之一。你要做的是：传合法动作')
+
+    # 终态点补建 Decision：仅 action=decide 且尚未关联 Decision 时允许。
+    # 只创建实体 + 回填 decision_id，不改状态/批注/reviewer/decided_at（审计只增不改）。
+    backfill = p.status in TERMINAL and action == 'decide' and not p.decision_id
+    if p.status in TERMINAL and not backfill:
+        _err(409, f'评审点已终态（status={p.status}）。你要做的是：查 GET 确认历史，勿重复裁决')
+    if p.status not in TERMINAL and p.status not in ('candidate', 'shortlisted', 'discussing'):
+        _err(409, f'评审点当前不可裁决（status={p.status}）。你要做的是：确认该点仍在候选/入会状态')
+
     rationale = str(body.get('rationale') or '').strip()
     if action in ('reject', 'defer') and len(rationale) < 8:
         _err(422, f'{action} 必须填 ≥8 字理由（当前 {len(rationale)} 字）。你要做的是：说明为什么驳回/暂缓')
 
-    status_map = {'confirm': 'resolved', 'amend': 'resolved', 'reject': 'rejected',
-                  'decide': 'resolved', 'test': 'resolved', 'defer': 'deferred'}
-    p.status = status_map[action]
-    p.reviewer = reviewer
-    p.decided_at = _now()
-    p.updated_at = _now()
-    if action in ('reject', 'defer'):
-        p.reject_reason = rationale
-    # rationale 即评审人批注原话，原样存入 annotations（写回时直接消费，不用模板覆盖）
-    if rationale:
-        note = {'type': 'note', 'author': reviewer, 'text': rationale, 'at': _iso(_now())}
-        p.annotations = list(p.annotations or []) + [note]
-    db.add(p)
+    if not backfill:
+        status_map = {'confirm': 'resolved', 'amend': 'resolved', 'reject': 'rejected',
+                      'decide': 'resolved', 'test': 'resolved', 'defer': 'deferred'}
+        p.status = status_map[action]
+        p.reviewer = reviewer
+        p.decided_at = _now()
+        p.updated_at = _now()
+        if action in ('reject', 'defer'):
+            p.reject_reason = rationale
+        # rationale 即评审人批注原话，原样存入 annotations（写回时直接消费，不用模板覆盖）
+        if rationale:
+            note = {'type': 'note', 'author': reviewer, 'text': rationale, 'at': _iso(_now())}
+            p.annotations = list(p.annotations or []) + [note]
+        db.add(p)
 
     decision_id = None
     if action == 'decide':
@@ -676,7 +681,8 @@ def decide_point(point_id: str, body: dict, db: Session = Depends(get_session)):
         db.add(msg)
         db.flush()
     emit_event(db, type='review_decided', entity='review_point', entity_id=p.id,
-               payload={'action': action, 'status': p.status, 'decision_id': decision_id})
+               payload={'action': action, 'status': p.status, 'decision_id': decision_id,
+                        'backfill': bool(backfill)})
     db.commit()
     return {'id': p.id, 'status': p.status, 'decision_id': decision_id,
             'message_id': str(msg.id) if msg else None}

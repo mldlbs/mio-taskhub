@@ -96,7 +96,7 @@
 产品专家团诊断"不好用"根因＝问题定义错（全量抽取 vs 发现待拍板点）＋ 方案错配（多人会议是伪需求）＋ 验证缺失。用户拍板跳过假门实验、直接重构。形态：≤10 建议值 + 会议按需开 + 决策写回原文档。
 
 - **人话 brief**：`build_brief(p)` 纯函数把文档切片翻成待拍板卡片 `{ask, risk, options, why, source}`；只派生、不改 claim/quote/dedup_key（保住 H5 22/49 口径与可追溯）。`ask` 统一取 `claim` 原文命题（`quote` 兜底、再兜底 kind 模板句），所有 kind 同一口径，kind 语义由 `risk`/`options` 承载。`_serialize_point` 增 `brief` 字段，前端直接消费。
-- **状态门槛放宽**：candidate/shortlisted/discussing 均可直裁，不必先开会；不开会直裁不写 `discussion_id=''` 脏消息，`message_id=null`。
+- **状态门槛放宽**：candidate/shortlisted/discussing 均可直裁，不必先开会；不开会直裁不写 `discussion_id=''` 脏消息，`message_id=null`。终态点补建（v1.3）：`action=decide` + `decision_id` 为空时允许给已终态点补建 Decision 并回填 id，不改状态/批注/主审/时间，事件带 `backfill=true`；已有 Decision 再补建 409。
 - **批注原话**：rationale 原样存 `annotations[note]={author,text,at}`，写回决策记录时消费，不再用模板理由覆盖。前端一页清单默认 ≤10 条，`touched` 态让本次裁决点置顶可见（307 点任务里裁决点不会被未裁决点挤出列表）。
 - **删减**：六动作折叠为圈定方案/采纳/驳回/暂缓；关会模板套话（buildReview 的 risks/divergences/suggestions）移除；会议降为可选入口。`add/decide/test/amend` 后端兼容保留但前端不暴露。
 

@@ -4,7 +4,7 @@
 
 | 项 | 值 |
 |---|---|
-| 文档版本 | v1.2 |
+| 文档版本 | v1.3 |
 | 最后更新 | 2026-11-30 16:01 |
 | 状态 | approved |
 | 负责人 | 产品管理专家团 |
@@ -398,8 +398,8 @@ curl -s -X POST "http://127.0.0.1:48620/api/v1/reviews/extract" \
 
 - 用途：对单点执行采纳/修改/驳回/转Decision/转TC/暂缓
 - 权限：主审
-- 幂等：否（终态再操作 409）
-- 副作用：更新点状态 + 写 DiscussionMessage + 可能的 Decision/Subtask
+- 幂等：否（重复裁决 409；终态点补建 Decision 后再次补建也 409）
+- 副作用：更新点状态 + 写 DiscussionMessage + 可能的 Decision/Subtask；终态补建仅创建 Decision 并回填 `decision_id`，不改状态/批注/主审/时间
 - 关联状态：S3
 
 #### 请求参数
@@ -431,7 +431,8 @@ curl -s -X POST "http://127.0.0.1:48620/api/v1/reviews/extract" \
 | 422 | VALIDATION_ERROR | 理由为空 | reject/defer 未填 rationale | 你要做的是：填写至少 8 字的驳回理由 |
 
 - 状态门槛（v1.2）：candidate / shortlisted / discussing 均可直接裁决，无需先开会（对齐一页式清单交互）。
-- 批注原话：rationale 原样存 `annotations[note]`（author/text/at），写回决策记录时消费此字段，不用模板覆盖。
+- 终态点补建（v1.3）：已终态（resolved/rejected/deferred）且 `decision_id` 为空的点，允许 `action=decide` 补建 Decision 实体并回填 `decision_id`；点状态、批注、主审、裁决时间均不变；事件 `review_decided.payload.backfill=true`。已有 Decision 的终态点再次补建 → 409。
+- 批注原话：rationale 原样存 `annotations[note]`（author/text/at），写回决策记录时消费此字段，不用模板覆盖；补建路径不写批注。
 
 #### 示例
 
@@ -622,6 +623,7 @@ curl -s -X POST "http://127.0.0.1:48620/api/v1/reviews/extract" \
 |------|---------|---------|------|--------|
 | 2026-11-26 | v1.0 | 首版：8 端点、15 P0 字段、六动作、关会门控 | 新增 | Web 前端、agent MCP |
 | 2026-11-30 | v1.2 | 新增 §18.9 write-back；§18.2 items 增 brief；§18.5 状态门槛放宽 + message_id 可空 | 兼容变更（新增端点/字段） | Web 前端、agent MCP |
+| 2026-12-01 | v1.3 | §18.2 brief.ask 统一原文命题；§18.5 终态点可补建 Decision；§18.9 表格新增 Decision 列 | 兼容变更（放宽门槛 + 新增列） | Web 前端、agent MCP |
 
 ## 21. 附录
 

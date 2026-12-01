@@ -3,6 +3,8 @@
 
 契约见 api/review_meetings.py §18.9。测试库由 conftest 隔离。
 """
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlmodel import Session
@@ -191,6 +193,44 @@ class TestDecideWithoutMeeting:
         with Session(engine) as s:
             p = s.get(ReviewPoint, ids[1])
             assert p.reject_reason == '该点已被认证层完整覆盖无需改动'
+
+
+    def test_terminal_point_can_backfill_decision_without_changing_verdict(self, tmp_path):
+        tid, ids = _extract(tmp_path)
+        _force_candidate(ids)
+        confirm = client.post('/api/v1/reviews/points/' + ids[0] + '/decide',
+                              json={'action': 'confirm', 'reviewer': 'alice',
+                                    'rationale': '原始裁决理由保持不动'})
+        assert confirm.status_code == 200, confirm.text
+        with Session(engine) as s:
+            p0 = s.get(ReviewPoint, ids[0])
+            before = {'status': p0.status, 'reviewer': p0.reviewer,
+                      'decided_at': p0.decided_at,
+                      'notes': list(p0.annotations or [])}
+
+        options = [{'label': '按用户拍板口径执行', 'note': '补建实体，不改结论'}]
+        back = client.post('/api/v1/reviews/points/' + ids[0] + '/decide',
+                           json={'action': 'decide', 'reviewer': 'alice',
+                                 'options': options, 'rationale': '这条不应被追加进批注'})
+        assert back.status_code == 200, back.text
+        decision_id = back.json()['decision_id']
+        assert decision_id
+
+        with Session(engine) as s:
+            p1 = s.get(ReviewPoint, ids[0])
+            assert p1.decision_id == decision_id
+            assert p1.status == before['status']
+            assert p1.reviewer == before['reviewer']
+            assert p1.decided_at == before['decided_at']
+            assert p1.annotations == before['notes']  # 补建不追加批注
+            ev = s.query(Event).filter(Event.type == 'review_decided',
+                                       Event.entity_id == ids[0]).all()
+            assert any(json.loads(e.payload or '{}').get('backfill') for e in ev)
+
+        # 已有 Decision 的终态点重复补建 → 409
+        again = client.post('/api/v1/reviews/points/' + ids[0] + '/decide',
+                            json={'action': 'decide', 'reviewer': 'alice', 'options': options})
+        assert again.status_code == 409
 
 
 class TestWriteBack:
