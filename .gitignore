@@ -24,6 +24,12 @@ dist*/
 # pytest 临时产物（--basetemp / 隔离测试库）
 .pytest_*/
 .flaky_test.db
+_*.db*
+_pytest_*/
+
+# 本地探测 / 浏览器调试产物
+.playwright-cli/
+_probe_*.json
 
 # 重建 exe 的冒烟工作区（含临时库副本，绝不入库）
 .smoke_ws/
