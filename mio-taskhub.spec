@@ -39,6 +39,8 @@ excludes = [
     "sympy", "hypothesis", "IPython", "jupyter", "notebook", "sklearn",
     "skimage", "jax", "cupy", "PIL", "fsspec", "av", "sentry_sdk",
     "psycopg2", "psycopg2_binary", "psycopg",
+    # 质量门禁工具只随源码/CI 使用，不进绿色版运行时（否则多打 70+ 个 .pyd）
+    "mypy", "mypy_extensions", "native_internal",
 ]
 
 widget_excludes = [x for x in excludes if x != "PIL"]
