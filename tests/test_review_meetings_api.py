@@ -1,15 +1,13 @@
-# -*- coding: utf-8 -*-
 """研发评审会 REST 端点：extract / points / shortlist / decide / meeting open-close-trace。
 
 契约见 docs/taskhub/review-meeting/api.md §18。测试库由 conftest 隔离。
 """
-import pytest
 from fastapi.testclient import TestClient
+from sqlmodel import Session
 
 from mio_taskhub.db import engine
 from mio_taskhub.main import app
 from mio_taskhub.models import Decision, Discussion, ReviewPoint, Subtask, Task, TaskReview
-from sqlmodel import Session
 
 client = TestClient(app)
 
@@ -65,8 +63,7 @@ def _mk_task(tmp_path, monkeypatch):
                  doc_statuses={'spec': {'state': 'approved'}})
         s.add(t)
         s.commit()
-        tid = t.id
-    return tid
+        return t.id
 
 
 def _review_payload():

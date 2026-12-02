@@ -69,6 +69,30 @@ jobs:
           python -m ruff check .
           python scripts/check_complexity_budget.py
 
+      # 2026-12-02 补齐质量门禁（Ruff S 安全子集 / 循环依赖 / 新文件类型）：
+      # 存量违规用 scripts/quality_gates_baseline.json 固化，只拦新增，不翻旧账。
+      # 基线只许下降；清理后本地跑 --write-baseline 固化再提交。
+      - name: Quality gates
+        shell: bash
+        run: python scripts/check_quality_gates.py
+
+      # 2026-12-02 补齐前端门禁：此前 CI 只跑 ruff + 豁免预算，
+      # ESLint 仅本地执行，改 web/src 不会被拦。npm run lint 内含
+      # eslint src + check_complexity_budget.py（豁免棘轮），与后端共用同一基线。
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Frontend lint
+        shell: bash
+        working-directory: web
+        run: |
+          npm ci
+          npm run lint
+
       - name: Upload coverage
         if: always()
         uses: actions/upload-artifact@v4

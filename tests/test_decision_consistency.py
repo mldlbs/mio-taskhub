@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """跨文档「待拍板决策」D 编号一致性校验。
 
 回归背景（2026-12-02）：requirement 定 D-1~D-5（流量口径/敏感目标/σ阈值/
@@ -8,7 +7,8 @@ T 分母/下河路径），次日写 spec 时未回读，独立重排成另一�
 """
 
 from mio_taskhub.doc_quality import (
-    check_decision_consistency, decision_table,
+    check_decision_consistency,
+    decision_table,
 )
 
 
@@ -52,7 +52,7 @@ def test_aligned_documents_pass():
 def test_new_number_without_authoritative_source_fails():
     """spec 新增 D-6 但 requirement 没登记 → 编号空间漂移。"""
     req = _doc(REQ_ROWS)
-    spec = _doc(REQ_ROWS + [('D-6', '新增项')])
+    spec = _doc([*REQ_ROWS, ('D-6', '新增项')])
     out = check_decision_consistency({'requirement': req, 'spec': spec})
     assert len(out['errors']) == 1
     assert 'D-6' in out['errors'][0] and '未在 requirement 登记' in out['errors'][0]
@@ -66,13 +66,21 @@ def test_formatting_difference_is_not_a_mismatch():
     assert out['errors'] == []
 
 
-def test_no_authoritative_table_skips_check():
-    """requirement 没有 D 表 → 无权威源，不误报。"""
+def test_no_authoritative_table_is_reported():
+    """D10：requirement 文档存在但没有 D 表，spec 却另起 D-1 → error。
+
+    requirement 文档完全不存在时放行（历史任务/只写 spec），但文档存在
+    却没写权威表，就是「另起编号空间」的实锤，不能静默跳过。
+    """
     out = check_decision_consistency({
         'requirement': '# 需求\n## 功能需求\n- FR-1 ...',
         'spec': _doc([('D-1', '某项')]),
     })
-    assert out['checked'] is False and out['errors'] == []
+    assert out['checked'] is True
+    assert any('requirement 没有权威 D 表' in e for e in out['errors'])
+    # 文档完全不存在仍不误报
+    out2 = check_decision_consistency({'spec': _doc([('D-1', '某项')])})
+    assert out2['checked'] is False and out2['errors'] == []
 
 
 def test_non_decision_documents_are_skipped():
@@ -88,9 +96,9 @@ def test_non_decision_documents_are_skipped():
 
 
 # ── 门控接入（端到端）─────────────────────────────────────────────────────
-from fastapi.testclient import TestClient  # noqa: E402
+from fastapi.testclient import TestClient
 
-from mio_taskhub.main import app  # noqa: E402
+from mio_taskhub.main import app
 
 client = TestClient(app)
 

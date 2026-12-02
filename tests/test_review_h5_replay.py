@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """H5 真实文档盲回放：用正式模块复现最终口径 22/49 = 44%。
 
 样本来自 csps-app-fxyj/srm-web-fcs/docs/taskhub（历史已评审任务）。
@@ -9,7 +8,7 @@ import os
 import pytest
 
 from mio_taskhub.review.extract import extract_review_points
-from mio_taskhub.review.h5 import replay, FINAL_WEAK
+from mio_taskhub.review.h5 import FINAL_WEAK, replay
 
 ROOT = 'E:/work/code/csps-app-fxyj/srm-web-fcs/docs/taskhub'
 FILES = [
@@ -24,7 +23,7 @@ pytestmark = pytest.mark.skipif(
 
 
 def _sample(name, rel, scope, golden):
-    return dict(name=name, src=os.path.join(ROOT, rel), scope=scope, golden=golden)
+    return {'name': name, 'src': os.path.join(ROOT, rel), 'scope': scope, 'golden': golden}
 
 
 SAMPLES = [

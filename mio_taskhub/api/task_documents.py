@@ -463,10 +463,8 @@ def write_task_doc(task_id: str, body: dict, kind: str = Query(...),  # noqa: C9
         raise HTTPException(422, "mode must be 'overwrite' or 'append'")
 
     content = payload.get('content')
-    if content is None:
-        raise HTTPException(422, 'content is required')
     if not isinstance(content, str):
-        raise HTTPException(422, 'content must be a string')
+        raise HTTPException(422, 'content is required' if content is None else 'content must be a string')
 
     rel = (payload.get('path') or '').strip() or doc_path_of(t, kind)
     if not rel:
@@ -530,12 +528,57 @@ def write_task_doc(task_id: str, body: dict, kind: str = Query(...),  # noqa: C9
                             'to_state': state_reset['to'],
                             'before_sha256': state_reset['before_sha256'],
                             'after_sha256': state_reset['after_sha256']})
+
+    # D11：写入时级联重查跨文档 D 编号。写入不阻断（改文档是修订过程），
+    # 但漂移要留痕；下一轮任何状态推进都会强制拦住错位（见 set_doc_status）。
+    decision_drift = None
+    if kind in ('requirement', 'spec', 'api', 'decision'):
+        from mio_taskhub.doc_quality import check_decision_consistency
+        _cmp = {}
+        for _k in ('requirement', 'spec', 'api', 'decision'):
+            _c = _doc_content_of(t, _k)
+            if _c is not None:
+                _cmp[_k] = _c
+        decision_drift = check_decision_consistency(_cmp)
+        if decision_drift['errors']:
+            emit_event(db, type='task_doc_decision_drift', entity='task', entity_id=t.id,
+                       payload={'kind': kind, 'path': rel_norm,
+                                'errors': decision_drift['errors']})
     db.commit()
     return {'kind': kind, 'path': rel_norm, 'created': not existed,
             'mode': mode, 'size': size,
             'status': (getattr(t, 'doc_statuses', None) or {}).get(kind),
             'state_reset': state_reset,
+            'decision_drift': decision_drift,
             'quality': _quality_for(t, kind)}
+
+
+def _scaffold_one_kind(t: Task, kind: str, base, overwrite: bool):
+    """生成一份文档骨架，返回 ('skipped'|'created', detail_dict)。"""
+    from mio_taskhub.doc_chain import chain_path_of, render_chain
+    rel = chain_path_of(kind, dict(t.doc_paths or {}), task_id=t.id)
+    target, rel_norm, rerr = _resolve_within_workspace(base, rel)
+    if rerr:
+        raise HTTPException(400, rerr)
+    if target.is_file() and not overwrite:
+        return 'skipped', {'kind': kind, 'path': rel_norm, 'reason': 'exists'}
+    # P0#1：overwrite=true 重置已批准文档时同样要回退状态并留痕。
+    before_text = None
+    if target.is_file():
+        try:
+            before_text = target.read_text(encoding='utf-8', errors='replace')
+        except OSError:
+            before_text = None
+    content = render_chain(kind, dict(t.doc_paths or {}), task_id=t.id)
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding='utf-8')
+    except OSError as e:
+        raise HTTPException(500, f'write failed ({kind}): {e}')
+    reset = _reset_status_on_rewrite(t, kind, before_text, content, rel_norm)
+    t.doc_paths = merge_doc_paths(t.doc_paths, {kind: rel_norm})
+    sync_legacy_fields(t, kind, doc_path_of(t, kind))
+    return 'created', {'kind': kind, 'path': rel_norm, 'reset': reset}
 
 
 @router.post('/{task_id}/docs/scaffold')
@@ -553,7 +596,7 @@ def scaffold_doc_chain(task_id: str, body: dict | None = None, db: Session = Dep
     返回 `created` / `skipped`（含 reason）与登记后的 `doc_paths`。
     需要任务已设置 workspace。
     """
-    from mio_taskhub.doc_chain import DOC_CHAIN, chain_path_of, render_chain
+    from mio_taskhub.doc_chain import DOC_CHAIN
     payload = body or {}
     kinds = payload.get('kinds') or list(DOC_CHAIN)
     if not isinstance(kinds, list) or not kinds:
@@ -572,32 +615,13 @@ def scaffold_doc_chain(task_id: str, body: dict | None = None, db: Session = Dep
 
     created, skipped, state_resets = [], [], []
     for kind in kinds:  # 按链路顺序生成，保证上下游链接路径稳定
-        rel = chain_path_of(kind, dict(t.doc_paths or {}), task_id=t.id)
-        target, rel_norm, rerr = _resolve_within_workspace(base, rel)
-        if rerr:
-            raise HTTPException(400, rerr)
-        if target.is_file() and not overwrite:
-            skipped.append({'kind': kind, 'path': rel_norm, 'reason': 'exists'})
-            continue
-        # P0#1：overwrite=true 重置已批准文档时同样要回退状态并留痕。
-        before_text = None
-        if target.is_file():
-            try:
-                before_text = target.read_text(encoding='utf-8', errors='replace')
-            except OSError:
-                before_text = None
-        content = render_chain(kind, dict(t.doc_paths or {}), task_id=t.id)
-        try:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(content, encoding='utf-8')
-        except OSError as e:
-            raise HTTPException(500, f'write failed ({kind}): {e}')
-        reset = _reset_status_on_rewrite(t, kind, before_text, content, rel_norm)
-        if reset:
-            state_resets.append({'kind': kind, **reset})
-        t.doc_paths = merge_doc_paths(t.doc_paths, {kind: rel_norm})
-        sync_legacy_fields(t, kind, doc_path_of(t, kind))
-        created.append({'kind': kind, 'path': rel_norm})
+        status, detail = _scaffold_one_kind(t, kind, base, overwrite)
+        if status == 'skipped':
+            skipped.append(detail)
+        else:
+            created.append(detail)
+            if detail.get('reset'):
+                state_resets.append({'kind': kind, **detail['reset']})
 
     if created or overwrite:
         db.add(t)
@@ -613,8 +637,9 @@ def scaffold_doc_chain(task_id: str, body: dict | None = None, db: Session = Dep
                                 'before_sha256': sr['before_sha256'],
                                 'after_sha256': sr['after_sha256']})
     db.commit()
-    return {'chain': list(DOC_CHAIN), 'created': created, 'skipped': skipped,
-            'state_resets': state_resets,
+    return {'chain': list(DOC_CHAIN),
+            'created': [{k: v for k, v in c.items() if k != 'reset'} for c in created],
+            'skipped': skipped, 'state_resets': state_resets,
             'doc_paths': dict(t.doc_paths or {})}
 
 
@@ -710,8 +735,209 @@ def _doc_content_of(t: Task, kind: str):
     return None
 
 
+def _validate_status_transition(t: Task, kind: str, state: str, task_id: str):
+    """校验 doc 状态转移；返回 (statuses, cur)，错误信息保持人话化。"""
+    from mio_taskhub.doc_lifecycle import allowed_next, validate_transition
+    statuses = dict(getattr(t, 'doc_statuses', None) or {})
+    cur = (statuses.get(kind) or {}).get('state')
+    if cur is None and not doc_path_of(t, kind):
+        raise HTTPException(422, f"task has no '{kind}' document; write it first (PUT /doc or scaffold)")
+    err = validate_transition(kind, cur, state)
+    if err:
+        legal = allowed_next(kind, cur) if cur else []
+        raise HTTPException(422, f"{err}. 你要做的是：从当前状态 "
+                                 f"「{cur or '未设置'}」走合法转移"
+                                 f"（下一步可选：{', '.join(legal) or '无，已是终态'}），"
+                                 f"调 POST /api/v1/tasks/{task_id}/doc/{kind}/status")
+    return statuses, cur
+
+
+def _stamp_doc_info(t: Task, kind: str, state: str):
+    """给文档「信息」段补最后更新/状态；返回 (原文, 原路径) 供失败回滚。"""
+    try:
+        from mio_taskhub.doc_chain import update_info_section
+        _, target = _doc_target(t, kind)
+        if target is None or not target.is_file():
+            return None, None
+        text = target.read_text(encoding='utf-8', errors='replace')
+        new = update_info_section(text, state=state,
+                                  bump_version=(state == 'approved'))
+        if new == text:
+            return None, None
+        target.write_text(new, encoding='utf-8')
+        return text, target
+    except OSError:
+        return None, None
+
+
+def _restore_doc_info(saved):
+    """回滚 _stamp_doc_info 写回的元信息；文件已不在则忽略。"""
+    orig_text, orig_target = saved
+    if orig_text is not None and orig_target is not None:
+        with contextlib.suppress(OSError):
+            orig_target.write_text(orig_text, encoding='utf-8')
+
+
+def _quality_gate_check(db, t, kind, state, task_id, forced, qgate_off, restore):
+    """质量门：非初始态 errors 必须为 0，且分数不低于 min_score_for。"""
+    from mio_taskhub.doc_quality import GATED_TARGETS, min_score_for
+    if state not in GATED_TARGETS or qgate_off:
+        return None
+    quality = _quality_for(t, kind)
+    if not quality or forced:
+        return quality
+    blockers = list(quality['errors'])
+    floor = min_score_for(kind)
+    if floor and quality['score'] < floor:
+        blockers.append(
+            f"quality score {quality['score']} below required {floor} "
+            f"for '{kind}' (fix warns or pass force=true)")
+    if blockers:
+        restore()
+        raise HTTPException(422, detail={
+            'message': f"quality gate: {kind} 结构未达标（{len(blockers)} 个阻断项）。"
+                       "当前评分只检查结构合规（章节 / 表格行 / 模板残留 / 占位词），"
+                       "不代表内容已验证。"
+                       f"你要做的是：GET /api/v1/tasks/{task_id}/doc/quality?kind={kind} "
+                       f"看问题清单，用 taskhub_write_document 修复（该 kind 结构分需≥{floor}）；"
+                       "确要跳过带 force=true（会留痕）",
+            'quality': quality})
+    return quality
+
+
+def _quality_force_audit(db, t, kind, state, cur, forced, quality):
+    """force 绕过质量分必须留痕：谁在什么时候绕过了哪几条。"""
+    from mio_taskhub.doc_quality import GATED_TARGETS, min_score_for
+    if not forced or state not in GATED_TARGETS:
+        return quality, []
+    if quality is None:
+        quality = _quality_for(t, kind)
+    blockers = []
+    if quality:
+        blockers = list(quality['errors'])
+        floor = min_score_for(kind)
+        if floor and quality['score'] < floor:
+            blockers.append(
+                f"quality score {quality['score']} below required {floor} for '{kind}'")
+    emit_event(db, type='task_doc_quality_forced', entity='task', entity_id=t.id,
+               payload={'kind': kind, 'from': cur, 'to': state,
+                        'blockers': blockers,
+                        'score': quality and quality['score']})
+    return quality, blockers
+
+
+def _ratchet_gate(db, t, kind, state, forced, restore):
+    """文档质量分 / 用例数等历史最好值只升不降（force 可绕过留痕）。"""
+    from mio_taskhub.ratchet import applies as ratchet_applies
+    if not ratchet_applies(state):
+        return
+    from mio_taskhub.ratchet import check_ratchet
+    _, target = _doc_target(t, kind)
+    content = (target.read_text(encoding='utf-8', errors='replace')
+               if target is not None and target.is_file() else None)
+    blocked, bumps = check_ratchet(db, t.id, kind, content)
+    for bump in bumps:
+        emit_event(db, type='task_ratchet_baseline', entity='task', entity_id=t.id,
+                   payload=bump)
+    db.commit()          # 先落库：部分指标抬高也应生效
+    if blocked and not forced:
+        restore()
+        raise HTTPException(422, detail={
+            'message': f"棘轮基线门控：{kind} 指标低于历史最好值，禁止推进"
+                       f"（force=true 可绕过）",
+            'ratchet': blocked,
+            'hint': '把质量分/用例数补回基线以上；若确为有意下调，用 force=true 并留痕'})
+
+
+def _decision_consistency_gate(t, kind, state, restore):
+    """D-n 是任务内共享编号空间；事实冲突不受 force 影响。"""
+    from mio_taskhub.doc_quality import GATED_TARGETS, check_decision_consistency
+    if state not in GATED_TARGETS:
+        return None
+    docs = {}
+    for k in ('requirement', 'spec', 'api', 'decision'):
+        _, target = _doc_target(t, k)
+        if target is not None and target.is_file():
+            with contextlib.suppress(OSError):
+                docs[k] = target.read_text(encoding='utf-8', errors='replace')
+    check = check_decision_consistency(docs)
+    if check['errors']:
+        restore()
+        raise HTTPException(422, detail={
+            'message': '跨文档「待拍板决策」编号不一致：D-n 是任务内共享编号空间，'
+                       'requirement 为权威源，其他文档不得重排或另起清单',
+            'decision_consistency': check,
+            'hint': '回读 requirement 的待拍板决策表，按同一编号与事项改写本任务其他文档；'
+                    '确需新增决策先在 requirement 登记编号再回读。'
+                    '此项为事实冲突，force=true 也不放行',
+        })
+    return check
+
+
+def _traceability_gate(t, kind, state, qgate_off, forced, restore):
+    """requirement 声明的 FR 必须在 test 文档有对应 TC。"""
+    from mio_taskhub.doc_quality import GATED_TARGETS, traceability
+    if kind != 'test' or state not in GATED_TARGETS or qgate_off or forced:
+        return None
+    check = traceability(_doc_content_of(t, 'requirement'), _doc_content_of(t, 'test'))
+    if check['fr_total'] and check['fr_uncovered']:
+        restore()
+        missing = check['fr_uncovered']
+        raise HTTPException(422, detail={
+            'message': f"FR↔TC 追溯门：requirement 声明 {check['fr_total']} 个 FR，"
+                       f"用例矩阵漏了 {len(missing)} 个（{', '.join(missing)}）。"
+                       "单份文档结构达标不代表需求被测到",
+            'traceability': check,
+            'hint': '在 test 文档的「用例清单」表格补上覆盖这些 FR 的 TC-n；'
+                    '确要跳过带 force=true（会留痕）',
+        })
+    return check
+
+
+def _commit_status(db, t, statuses, kind, state, cur, body, forced, quality):
+    """落状态 + 内容指纹 + 审计事件；D18 的 pre-push 读证依赖此处指纹。"""
+    from datetime import datetime as _dt
+    from datetime import timezone as _tz
+    from hashlib import sha256 as _sha256
+    text = _doc_content_of(t, kind)
+    content_sha = (_sha256(text.encode('utf-8')).hexdigest()
+                   if text is not None else None)
+    note = (body or {}).get('note') or ''
+    statuses[kind] = {'state': state, 'at': _dt.now(_tz.utc).isoformat(),
+                      'note': note, 'forced': forced or None,
+                      'quality_score': quality and quality['score'],
+                      'content_sha': content_sha}
+    t.doc_statuses = statuses
+    db.add(t)
+    emit_event(db, type='task_doc_status', entity='task', entity_id=t.id,
+               payload={'kind': kind, 'from': cur, 'to': state,
+                        'note': note, 'forced': forced or None,
+                        'quality_score': quality and quality['score']})
+    db.commit()
+
+
+def _auto_extract_review_points(db, t, kind, state):
+    """推进到 review 时自动铺评审点；提取失败只留事件，不拖垮状态推进。"""
+    if state != 'review' or kind not in ('requirement', 'spec', 'api', 'decision'):
+        return None
+    try:
+        from mio_taskhub.api.review_meetings import extract_points
+        result = extract_points(
+            {'task_id': t.id, 'kinds': [kind], 'include_llm': False}, db)
+        return {'points': len(result.get('points') or []),
+                'skipped': result.get('skipped', 0)}
+    except Exception as e:
+        db.rollback()
+        err_text = f'{type(e).__name__}: {str(e)[:200]}'
+        with contextlib.suppress(Exception):
+            emit_event(db, type='review_auto_extract_failed', entity='task',
+                       entity_id=t.id, payload={'kind': kind, 'error': err_text})
+            db.commit()
+        return {'error': err_text}
+
+
 @router.post('/{task_id}/doc/{kind}/status', dependencies=[Depends(require_admin)])
-def set_doc_status(task_id: str, kind: str, body: dict, db: Session = Depends(get_session)):  # noqa: C901
+def set_doc_status(task_id: str, kind: str, body: dict, db: Session = Depends(get_session)):
     """推进文档生命周期状态（doc_lifecycle.py 状态机，严格向前，不允许回退）。
 
     body：`state`（必填）+ `note`（可选，如 ADR superseded 的替代编号）。
@@ -721,7 +947,7 @@ def set_doc_status(task_id: str, kind: str, body: dict, db: Session = Depends(ge
     执行任务的 agent 不得自助完成。该端点在 MCP 侧已列为 destructive 默认拒绝，
     REST 直连此前没有门，现挂整体端点级 `require_admin`。
     """
-    from mio_taskhub.doc_lifecycle import lifecycle_of, validate_transition
+    from mio_taskhub.doc_lifecycle import lifecycle_of
     t = db.get(Task, task_id)
     if not t:
         raise HTTPException(404, 'task not found')
@@ -731,180 +957,42 @@ def set_doc_status(task_id: str, kind: str, body: dict, db: Session = Depends(ge
     state = (body or {}).get('state')
     if not state:
         raise HTTPException(422, 'state is required')
+    statuses, cur = _validate_status_transition(t, kind, state, task_id)
 
-    statuses = dict(getattr(t, 'doc_statuses', None) or {})
-    has_doc = bool(doc_path_of(t, kind))
-    cur = (statuses.get(kind) or {}).get('state')
-    if cur is None and not has_doc:
-        raise HTTPException(422, f"task has no '{kind}' document; write it first (PUT /doc or scaffold)")
-    err = validate_transition(kind, cur, state)
-    if err:
-        # 人话化（E7/P0-2）：最常见的是 draft 直跳 approved——给出合法路径而不是只报错
-        from mio_taskhub.doc_lifecycle import allowed_next
-        legal = allowed_next(kind, cur) if cur else []
-        raise HTTPException(422, f"{err}. 你要做的是：从当前状态 "
-                                 f"「{cur or '未设置'}」走合法转移"
-                                 f"（下一步可选：{', '.join(legal) or '无，已是终态'}），"
-                                 f"调 POST /api/v1/tasks/{task_id}/doc/{kind}/status")
-
-    # 系统自动维护「文档信息」的 最后更新 / 状态（approved 时递增文档版本），再跑质量门。
-    # 目的：元信息由机器兜底，人不填也不会缺（2026-09-23）；占位符也是 error，先补再校验。
-    # 2026-11-07：补时间戳后若门控拒绝，必须把文件**回滚**——否则 DB 还是 draft、文件里
-    # 却写着 approved，审计口径分叉。
-    _orig_text = None
-    _orig_target = None
+    # 元信息由机器兜底；门控拒绝时必须回滚，否则 DB 与文件状态分叉。
+    _saved_info = _stamp_doc_info(t, kind, state)
 
     def _restore_info():
-        if _orig_text is not None and _orig_target is not None:
-            with contextlib.suppress(OSError):
-                _orig_target.write_text(_orig_text, encoding='utf-8')
+        _restore_doc_info(_saved_info)
 
-    try:
-        from mio_taskhub.doc_chain import update_info_section
-        _base, _target = _doc_target(t, kind)
-        if _target is not None and _target.is_file():
-            _txt = _target.read_text(encoding='utf-8', errors='replace')
-            _new = update_info_section(_txt, state=state,
-                                       bump_version=(state == 'approved'))
-            if _new != _txt:
-                _target.write_text(_new, encoding='utf-8')
-                _orig_text, _orig_target = _txt, _target
-    except OSError:
-        pass
+    forced = bool((body or {}).get('force'))
+    qgate_off = (os.environ.get('MIO_DOC_QUALITY_GATE') or '').strip().lower() == '0'
+    if qgate_off:
+        emit_event(db, type='task_doc_gate_disabled', entity='task', entity_id=t.id,
+                   payload={'kind': kind, 'from': cur, 'to': state,
+                            'env': 'MIO_DOC_QUALITY_GATE=0'})
+    quality = _quality_gate_check(db, t, kind, state, task_id, forced, qgate_off, _restore_info)
+    quality, forced_blockers = _quality_force_audit(db, t, kind, state, cur, forced, quality)
 
-    # 质量门控：推进到 review/approved/done 时 errors 必须为 0；
-    # 高规格 kind（requirement/spec/api）还须达到 MIN_SCORE 分数底线（force 可绕过但留痕）
-    # T1.7 P5：MIO_DOC_QUALITY_GATE=0 旁路质量门（仅棘轮仍生效；04 §8-2 兼容）
-    from mio_taskhub.doc_quality import GATED_TARGETS, MIN_SCORE
-    quality, forced = None, bool((body or {}).get('force'))
-    _qgate_off = (os.environ.get('MIO_DOC_QUALITY_GATE') or '').strip().lower() == '0'
-    if state in GATED_TARGETS and not _qgate_off:
-        quality = _quality_for(t, kind)
-        if quality and not forced:
-            blockers = list(quality['errors'])
-            floor = MIN_SCORE.get(kind)
-            if floor is not None and quality['score'] < floor:
-                blockers.append(
-                    f"quality score {quality['score']} below required {floor} "
-                    f"for '{kind}' (fix warns or pass force=true)")
-            if blockers:
-                _restore_info()
-                raise HTTPException(422, detail={
-                    'message': f"quality gate: {kind} 结构未达标（{len(blockers)} 个阻断项）。"
-                               "当前评分只检查结构合规（章节 / 表格行 / 模板残留 / 占位词），"
-                               "不代表内容已验证。"
-                               f"你要做的是：GET /api/v1/tasks/{task_id}/doc/quality?kind={kind} "
-                               f"看问题清单，用 taskhub_write_document 修复（该 kind 结构分需≥{floor}）；"
-                               "确要跳过带 force=true（会留痕）",
-                    'quality': quality})
+    _ratchet_gate(db, t, kind, state, forced, _restore_info)
 
-    # 棘轮基线：文档质量分 / 用例数等历史最好值只升不降（force 可绕过留痕）
-    from mio_taskhub.ratchet import applies as _ratchet_applies
-    if _ratchet_applies(state):
-        from mio_taskhub.ratchet import check_ratchet
-        _rb, _rt = _doc_target(t, kind)
-        _rc = (_rt.read_text(encoding='utf-8', errors='replace')
-               if (_rt is not None and _rt.is_file()) else None)
-        _blocked, _bumps = check_ratchet(db, t.id, kind, _rc)
-        for _b in _bumps:
-            emit_event(db, type='task_ratchet_baseline', entity='task', entity_id=t.id,
-                       payload=_b)
-        db.commit()          # 先落库：部分指标抬高也应生效
-        if _blocked and not forced:
-            _restore_info()
-            raise HTTPException(422, detail={
-                'message': f"棘轮基线门控：{kind} 指标低于历史最好值，禁止推进"
-                           f"（force=true 可绕过）",
-                'ratchet': _blocked,
-                'hint': '把质量分/用例数补回基线以上；若确为有意下调，用 force=true 并留痕'})
+    decision_check = _decision_consistency_gate(t, kind, state, _restore_info)
 
-    # 跨文档「待拍板决策」编号一致性（2026-12-02）：D-n 是任务内跨文档共享的
-    # 编号空间，requirement 是权威源；spec 等文档不得重排编号或另起一份清单。
-    # 单文档质量门查不到这类错位（章节/行数/FR↔TC 全绿照样漏），单独校验。
-    decision_check = None
-    # 注意：不受 force 影响——force 只绕过「质量分/棘轮」这类主观门槛，
-    # D 编号错位是事实性冲突，force 推进也不能让它悄悄过去。
-    if state in GATED_TARGETS and kind in ('requirement', 'spec', 'api', 'decision'):
-        from mio_taskhub.doc_quality import check_decision_consistency
-        _cmp_docs = {}
-        for _k in ('requirement', 'spec', 'api', 'decision'):
-            _, _p = _doc_target(t, _k)
-            if _p is not None and _p.is_file():
-                with contextlib.suppress(OSError):
-                    _cmp_docs[_k] = _p.read_text(encoding='utf-8', errors='replace')
-        decision_check = check_decision_consistency(_cmp_docs)
-        if decision_check['errors']:
-            _restore_info()
-            raise HTTPException(422, detail={
-                'message': '跨文档「待拍板决策」编号不一致：D-n 是任务内共享编号空间，'
-                           'requirement 为权威源，其他文档不得重排或另起清单',
-                'decision_consistency': decision_check,
-                'hint': '回读 requirement 的待拍板决策表，按同一编号与事项改写本任务其他文档；'
-                        '确需新增决策先在 requirement 登记编号再回读。'
-                        '此项为事实冲突，force=true 也不放行',
-            })
+    trace_check = _traceability_gate(t, kind, state, qgate_off, forced, _restore_info)
 
-    # FR↔TC 追溯门（2026-12-02）：此前只在 GET /doc/quality 报告层呈现，
-    # requirement 写了 FR 却没用例也能把 test 推到 passed/failed。现在纳入门控。
-    # 策略与质量门一致：force 可绕过并留痕；MIO_DOC_QUALITY_GATE=0 一并旁路。
-    # 只在 test 文档的受控状态检查——requirement 阶段 test 通常还没写，不能提前拦。
-    trace_check = None
-    if kind == 'test' and state in GATED_TARGETS and not _qgate_off and not forced:
-        from mio_taskhub.doc_quality import traceability
-        trace_check = traceability(_doc_content_of(t, 'requirement'),
-                                   _doc_content_of(t, 'test'))
-        if trace_check['fr_total'] and trace_check['fr_uncovered']:
-            _restore_info()
-            missing = trace_check['fr_uncovered']
-            raise HTTPException(422, detail={
-                'message': f"FR↔TC 追溯门：requirement 声明 {trace_check['fr_total']} 个 FR，"
-                           f"用例矩阵漏了 {len(missing)} 个（{', '.join(missing)}）。"
-                           "单份文档结构达标不代表需求被测到",
-                'traceability': trace_check,
-                'hint': '在 test 文档的「用例清单」表格补上覆盖这些 FR 的 TC-n；'
-                        '确要跳过带 force=true（会留痕）',
-            })
+    _commit_status(db, t, statuses, kind, state, cur, body, forced, quality)
 
-    from datetime import datetime as _dt
-    from datetime import timezone as _tz
-    statuses[kind] = {'state': state, 'at': _dt.now(_tz.utc).isoformat(),
-                      'note': (body or {}).get('note') or ''}
-    t.doc_statuses = statuses
-    db.add(t)
-    emit_event(db, type='task_doc_status', entity='task', entity_id=t.id,
-               payload={'kind': kind, 'from': cur, 'to': state,
-                        'note': (body or {}).get('note') or '',
-                        'forced': forced or None,
-                        'quality_score': quality and quality['score']})
-    db.commit()
-
-    # FR-1（研发评审会）：文档推进到 review 时自动铺出评审点。
-    # 质量门已在上面校验（force 是人为绕过），这里 best-effort：
-    # 提取失败不能让状态推进跟着失败——失败原因写事件供排查，响应里也带上。
-    # 提取本身幂等（同 task 同文档 dedup_key 判重），重复推进不会新增重复点。
-    review_extract = None
-    if state == 'review' and kind in ('requirement', 'spec', 'api', 'decision'):
-        try:
-            from mio_taskhub.api.review_meetings import extract_points
-            _result = extract_points(
-                {'task_id': t.id, 'kinds': [kind], 'include_llm': False}, db)
-            review_extract = {
-                'points': len(_result.get('points') or []),
-                'skipped': _result.get('skipped', 0),
-            }
-        except Exception as _e:  # noqa: BLE001
-            db.rollback()
-            _err_text = f'{type(_e).__name__}: {str(_e)[:200]}'
-            review_extract = {'error': _err_text}
-            with contextlib.suppress(Exception):
-                emit_event(db, type='review_auto_extract_failed', entity='task',
-                           entity_id=t.id, payload={'kind': kind, 'error': _err_text})
-                db.commit()
+    review_extract = _auto_extract_review_points(db, t, kind, state)
 
     return {'kind': kind, 'status': statuses[kind], 'doc_paths': dict(t.doc_paths or {}),
             'quality': quality, 'review_extract': review_extract,
             'decision_consistency': decision_check,
-            'traceability': trace_check}
+            'traceability': trace_check,
+            'gate_bypassed': {
+                'env_quality_gate_off': qgate_off,
+                'forced': forced,
+                'forced_blockers': forced_blockers,
+            }}
 
 
 @router.get('/{task_id}/ratchet')

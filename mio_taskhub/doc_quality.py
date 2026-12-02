@@ -59,6 +59,8 @@ QUALITY_SPEC = {
             # 每个接口小节（### ）内必须有的子块（#### ）-> 最少表格数据行
             # 0 表示只要求该子块存在（如「示例」多为代码块，不强制表格）
             'unit_blocks': {'请求参数': 1, '响应字段': 1, '错误码': 1, '示例': 0},
+            # D16：接口明细必须与「接口清单」表格一一对应，双向缺失都记 error。
+            'check_listing': True,
         },
     },
     'test': {
@@ -75,13 +77,19 @@ QUALITY_SPEC = {
     # 章节命名历史上极不统一（实施步骤/批次 A/阶段总览/步骤…），故用 section_any 容忍别名。
     'plan': {
         'sections': ['文档信息'],
+        # D14（2026-12-02）：旧版只查「别名标题存在」，一节一词即可过门
+        # （`## 阶段总览\n阶段` + `## 测试范围\n测试` + `## 风险控制\n风险` → 0 error）。
+        # 每组别名命中后还要求最小实质内容（去空白/表格分隔线/修饰后 ≥8 字符），
+        # 保证「写一行也能批准」不再成立。
         'section_any': [
             # 任务拆解：至少有一个批次/阶段/步骤章节
-            ['实施步骤', '实施计划', '批次', '阶段', '步骤', '任务拆解', '各阶段任务', '里程碑'],
+            {'aliases': ['实施步骤', '实施计划', '批次', '阶段', '步骤', '任务拆解',
+                         '各阶段任务', '里程碑'], 'min_chars': 8},
             # 验收：怎么证明做完了
-            ['验收', '验证', '测试', '证据映射', '用例清单', 'DoD', '完成定义'],
+            {'aliases': ['验收', '验证', '测试', '证据映射', '用例清单', 'DoD',
+                         '完成定义'], 'min_chars': 8},
             # 风险与回退：出问题怎么办（plan 的执行性关键）
-            ['风险', '回退', '回滚', '应对', '缓解', '缓冲'],
+            {'aliases': ['风险', '回退', '回滚', '应对', '缓解', '缓冲'], 'min_chars': 8},
         ],
         'recommended': ['改动清单', '涉及文件清单', '完成定义', '交付清单', '变更记录'],
         'min_table_rows': {'文档信息': 2},
@@ -150,6 +158,18 @@ MIN_SCORE = {
     'spec': 80,
     'api': 80,
 }
+
+# D12（2026-12-02）：5/8 有规格 kind 没有分数底线，22 条注释残留 →
+# 0 error + score=0 仍被门控放行。给所有未单独设线的 kind 一个兜底线。
+# 不设成 80 是为了不误伤「章节齐、建议章节少写几条」的历史文档（每条 warn -5）。
+DEFAULT_MIN_SCORE = 50
+
+
+def min_score_for(kind: str) -> int:
+    """该 kind 推进受控状态时的最低结构分；无规格 kind 返回 0（不设门）。"""
+    if kind not in QUALITY_SPEC:
+        return 0
+    return int(MIN_SCORE.get(kind, DEFAULT_MIN_SCORE))
 
 # 各章节「该写什么」——把质量问题反哺成写作指引（revision prompt 的素材）
 SECTION_HINTS = {
@@ -299,10 +319,62 @@ def _is_placeholder_exempt_col(col: str) -> bool:
             or c in _PLACEHOLDER_KEY_COLS)
 
 
+# ── 标题匹配（D06 / D13）─────────────────────────────────────────────────
+# 旧实现用 `name in title` 子串判断，两个方向都出过错：
+#   - `功能需求` 命中 `非功能需求` → 真正的功能需求表空着也过门（漏检）
+#   - `测试范围` 命中 `测试范围外事项` → 语义相反的标题也过门（漏检）
+# 现在统一：去序号 / markdown 修饰后**精确相等**。历史命名差异走 section_any
+# 显式别名表，不再用裸 `in` 隐式容忍。
+_TITLE_NUM_RE = re.compile(
+    r'^\s*(?:[（(]\s*\d+\s*[）)]|[一二三四五六七八九十百]+|\d+(?:\.\d+)*)\s*[.、．:：\s]*'
+)
+_MD_DECOR_RE = re.compile(r'[*_`~]')
+
+
+def _norm_title(title: str) -> str:
+    """标题归一化：去序号（1. / 2.3 / 一、/ （一））与 markdown 修饰。"""
+    s = str(title or '').strip()
+    s = _TITLE_NUM_RE.sub('', s)
+    return _MD_DECOR_RE.sub('', s).strip()
+
+
+def _title_matches(title: str, name: str) -> bool:
+    return _norm_title(title) == _norm_title(name)
+
+
+def _find_sections(sections, name):
+    """按标题精确匹配取**所有**命中章节（D06：不得 next() 取首个）。"""
+    return [(t, b) for t, b in sections if _title_matches(t, name)]
+
+
+_FENCE_OPEN_RE = re.compile(r'^\s*(`{3,}|~{3,})')
+_FENCE_CLOSE_RE = re.compile(r'^\s*(`{3,}|~{3,})\s*$')
+
+
 def _sections_of(content: str):
-    """解析 H2 章节标题 -> (标题行, 正文行列表)。忽略编号差异按子串匹配。"""
+    """解析 H2 章节标题 -> (标题行, 正文行列表)。
+
+    D15（2026-12-02）：fenced code block 内的行以空行占位——代码块里的
+    `| 假数据 |` 不是表格数据行，`## 假标题` 也不是章节。保留行占位不改
+    行号，避免依赖索引的调用方错位。开启行允许带语言标记（` ```text `）。
+    """
     out, cur_title, cur_body = [], None, []
+    fence = None
     for line in content.splitlines():
+        if fence is None:
+            m = _FENCE_OPEN_RE.match(line)
+            if m:
+                fence = m.group(1)
+                if cur_title is not None:
+                    cur_body.append('')
+                continue
+        else:
+            m = _FENCE_CLOSE_RE.match(line)
+            if m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence):
+                fence = None
+            if cur_title is not None:
+                cur_body.append('')
+            continue
         if line.startswith('## '):
             if cur_title is not None:
                 out.append((cur_title, cur_body))
@@ -312,6 +384,54 @@ def _sections_of(content: str):
     if cur_title is not None:
         out.append((cur_title, cur_body))
     return out
+
+
+_METHOD_PATH_RE = re.compile(r'^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+(/\S+)$', re.I)
+_HTTP_METHODS = {'GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'}
+
+
+def _method_path(title: str):
+    """从 `### [10.1] GET /api/v1/tasks` 抽 ('GET', '/api/v1/tasks')。
+
+    历史文档用 `### 10.1 POST /reviews/extract` 这种带章节编号的标题，
+    先过 `_norm_title` 去序号；不合规则返回 None。
+    """
+    m = _METHOD_PATH_RE.match(_norm_title(title))
+    return (m.group(1).upper(), m.group(2)) if m else None
+
+
+def _interface_listing(sections) -> set:
+    """从「接口清单」章节表格抽 {(METHOD, path)}，用于与明细双向比对（D16）。
+
+    列顺序不固定（既有 `Method | Path`，也有历史 `接口 | 方法`），
+    逐单元格识别 HTTP 方法与以 / 开头的路径。
+    """
+    listed: set = set()
+    for _t, body in _find_sections(sections, '接口清单'):
+        for i, line in enumerate(body):
+            s = line.strip()
+            if not s.startswith('|') or _TABLE_SEP_RE.match(s):
+                continue
+            nxt = body[i + 1].strip() if i + 1 < len(body) else ''
+            if _TABLE_SEP_RE.match(nxt):
+                continue
+            cells = [c.strip() for c in s.strip('|').split('|')]
+            method = next((c.upper() for c in cells if c.upper() in _HTTP_METHODS), None)
+            path = next((c for c in cells if c.startswith('/')), None)
+            if method and path:
+                listed.add((method, path.split()[0]))
+    return listed
+
+
+def _substance_len(lines) -> int:
+    """章节正文的实质字符数：去空白、markdown 修饰、表格分隔线、HTML 注释。
+
+    D14：别名命中不等于内容填满，`## 测试范围\n测试` 只有 2 个实质字符。
+    """
+    text = '\n'.join(lines)
+    text = re.sub(r'<!--.*?-->', '', text, flags=re.S)
+    text = re.sub(r'^\|[\s:\-|]+\|\s*$', '', text, flags=re.M)
+    return len(re.sub(r'[\s*_`#>`~\[\]()]', '', text))
 
 
 def _split_by_heading(lines, prefix='###'):
@@ -430,20 +550,27 @@ def check_content(kind: str, content, ws_dir=None) -> dict:  # noqa: C901, PLR09
     titles = [t for t, _ in sections]
 
     # 1) 必需章节存在 + 章节内无残留模板指引注释 + 无占位词（P0#3）
+    #    D13：标题精确匹配（去序号后相等），杜绝「测试范围外事项」命中「测试范围」。
     for req in spec['sections']:
-        hit = next((t for t in titles if req in t), None)
-        if hit is None:
+        found = _find_sections(sections, req)
+        if not found:
             errors.append(f'缺少必需章节「{req}」')
             continue
-        body_lines = next(b for t, b in sections if req in t)
-        body = _section_body(body_lines)
-        if '<!--' in body:
-            errors.append(f'必需章节「{hit}」未填写（残留模板指引注释 <!-- -->）')
-        for h in _placeholder_hits(body_lines):
-            errors.append(f'必需章节「{hit}」{h}')
+        for hit, body_lines in found:
+            body = _section_body(body_lines)
+            if '<!--' in body:
+                errors.append(f'必需章节「{hit}」未填写（残留模板指引注释 <!-- -->）')
+            for h in _placeholder_hits(body_lines):
+                errors.append(f'必需章节「{hit}」{h}')
 
-    # 1b) 语义必需组：任一别名命中即可（plan 等命名不统一的 kind）
-    for aliases in spec.get('section_any', []):
+    # 1b) 语义必需组：任一别名命中即可（plan 等命名不统一的 kind）。
+    #     别名表是显式容忍，仍用子串；但 D14 要求命中章节有最小实质内容。
+    for entry in spec.get('section_any', []):
+        if isinstance(entry, dict):
+            aliases = tuple(entry.get('aliases') or ())
+            min_chars = int(entry.get('min_chars') or 0)
+        else:
+            aliases, min_chars = tuple(entry), 0
         label = '/'.join(aliases[:2])
         hit = next(((t, b) for t, b in sections if any(a in t for a in aliases)), None)
         if hit is None:
@@ -456,19 +583,25 @@ def check_content(kind: str, content, ws_dir=None) -> dict:  # noqa: C901, PLR09
             # 这些章节不在 spec['sections'] 里，上面的 1) 覆盖不到，必须单独查。
             for h in _placeholder_hits(hit[1]):
                 errors.append(f'必需章节「{hit[0]}」{h}')
+            if min_chars and _substance_len(hit[1]) < min_chars:
+                errors.append(
+                    f'必需章节「{hit[0]}」实质内容不足（去空白/修饰后 '
+                    f'{_substance_len(hit[1])} 字 < {min_chars} 字）——'
+                    '仅写标题或一两个词不算完成，需写清做什么/怎么验/出错怎么办')
 
     # 1a) 「文档信息」的『最后更新』不得留占位符（推进状态时系统会自动写入真实日期时间）
-    info_hit = next(((t, b) for t, b in sections if INFO_TITLE in t), None)
-    if info_hit and _DATE_PLACEHOLDER_RE.search(_section_body(info_hit[1])):
-        errors.append('「文档信息」的『最后更新』仍是占位符 %s'
-                      '（修法：填真实日期时间；推进状态时系统会自动写入）'
-                      % INFO_DATETIME_PLACEHOLDER)
+    info_hits = _find_sections(sections, INFO_TITLE)
+    for _info_title, info_body in info_hits:
+        if _DATE_PLACEHOLDER_RE.search(_section_body(info_body)):
+            errors.append('「文档信息」的『最后更新』仍是占位符 %s'
+                          '（修法：填真实日期时间；推进状态时系统会自动写入）'
+                          % INFO_DATETIME_PLACEHOLDER)
 
-    # 2) 必需表格数据行
+    # 2) 必需表格数据行：D06 精确匹配 + 所有命中章节逐个校验（不得 next() 取首个）
     for tbl, min_rows in spec.get('min_table_rows', {}).items():
-        hit = next(((t, b) for t, b in sections if tbl in t), None)
-        if hit and '<!--' not in _section_body(hit[1]) and _table_data_rows(hit[1]) < min_rows:
-            errors.append(f'章节「{hit[0]}」表格数据行不足（需 ≥{min_rows}）')
+        for hit, body_lines in _find_sections(sections, tbl):
+            if '<!--' not in _section_body(body_lines) and _table_data_rows(body_lines) < min_rows:
+                errors.append(f'章节「{hit}」表格数据行不足（需 ≥{min_rows}）')
 
     # 2a) 建议章节缺失 → warn（不阻断，但计入评分）
     for rec in spec.get('recommended', []):
@@ -479,14 +612,25 @@ def check_content(kind: str, content, ws_dir=None) -> dict:  # noqa: C901, PLR09
     #     （接口契约的「每个接口都要有 请求参数/响应字段/错误码」就靠这条兜住）
     detail = spec.get('detail_rule')
     if detail:
-        holder = next(((t, b) for t, b in sections if detail['section'] in t), None)
-        if holder and '<!--' not in _section_body(holder[1]):
+        for _holder_title, holder_body in _find_sections(sections, detail['section']):
+            if '<!--' in _section_body(holder_body):
+                continue
             label = detail.get('unit_label', '单元')
-            units = _split_by_heading(holder[1], '###')
+            units = _split_by_heading(holder_body, '###')
             min_units = detail.get('min_units', 1)
             if len(units) < min_units:
                 errors.append(f'{label}明细不足：需 ≥{min_units} 个（当前 {len(units)}）')
+            # D16：接口小节标题必须是 `### <Method> <Path>`，任意 ### 不再算一个接口；
+            # 且与「接口清单」表格做集合比对，双向缺失都记 error。
+            legal: dict[tuple, str] = {}
             for u_title, u_body in units:
+                mp = _method_path(u_title)
+                if mp is None:
+                    errors.append(
+                        f'{label}小节「{u_title}」标题格式错误：'
+                        '需写成「### <Method> <Path>」（如 `### GET /api/v1/tasks`）')
+                    continue
+                legal[mp] = u_title
                 subs = _split_by_heading(u_body, '####')
                 for block, min_rows in detail.get('unit_blocks', {}).items():
                     sub = next((b for t, b in subs if block in t), None)
@@ -495,23 +639,31 @@ def check_content(kind: str, content, ws_dir=None) -> dict:  # noqa: C901, PLR09
                     elif min_rows and _table_data_rows(sub) < min_rows:
                         errors.append(
                             f'{label}「{u_title}」的「{block}」子块表格数据行不足（需 ≥{min_rows}）')
+            if detail.get('check_listing'):
+                listed = _interface_listing(sections)
+                for mp in sorted(listed - set(legal)):
+                    errors.append(f'接口清单登记了 {mp[0]} {mp[1]}，但接口明细缺少对应小节')
+                for mp in sorted(set(legal) - listed):
+                    errors.append(f'接口明细写了 {mp[0]} {mp[1]}，但未登记到接口清单')
 
-    # 3) 链接有效（仅检查指向 workspace 内 .md 的相对链接）
+    # 3) 链接有效（D17：断链计 error；绝对路径按 workspace 根解析）
     # todo_left 同时计入占位词（P0#3）：报告层能直接看到「还差多少没写」。
     todo_left = content.count('<!--') + sum(
         1 for _t, _b in sections for _h in _placeholder_hits(_b))
     if ws_dir:
         for m in _MD_LINK_RE.finditer(content):
             target = m.group(1).split('#')[0].strip()
-            if not target or target.startswith(('http://', 'https://', '/')):
+            if not target or target.startswith(('http://', 'https://', 'mailto:')):
                 continue
             if not target.lower().endswith('.md'):
                 continue
-            if not (ws_dir / target).is_file():
-                warns.append(f'链接目标不存在：{target}')
+            # 绝对路径按 workspace 根解析：/docs/a.md → ws_dir/docs/a.md
+            rel = target.lstrip('/') if target.startswith('/') else target
+            if not (ws_dir / rel).is_file():
+                errors.append(f'链接目标不存在：{target}（修法：修正路径或先生成目标文档）')
 
     # 4) 可选章节的指引注释残留 → warn
-    required_hits = {next((t for t in titles if r in t), None) for r in spec['sections']}
+    required_hits = {t for r in spec['sections'] for t, _ in _find_sections(sections, r)}
     for t, b in sections:
         if t not in required_hits and '<!--' in _section_body(b):
             warns.append(f'章节「{t}」仍有模板指引注释（未填或不需可删）')
@@ -591,16 +743,19 @@ def quality_of_file(kind: str, abs_path, ws_dir=None):
 # （章节/行数/FR↔TC 追溯）全绿也漏掉了，只有 review_extract 把两份的
 # decision_point 并列提取后才肉眼比对发现。下面把这条约束变成机器校验。
 _DECISION_ID_RE = re.compile(r'^D-\d+$')
+# D10：章节改名「决策清单」就能绕过旧门（只认「待拍板决策」子串）。
+# 这里用显式别名表 + 标题精确匹配（去序号），覆盖真实写法。
+_DECISION_SECTION_ALIASES = ('待拍板决策', '决策清单', '决策点', '决策事项', '决策')
 
 
 def decision_table(content: str) -> dict[str, str]:
-    """从「待拍板决策」章节提取 {编号: 待拍板事项原文}。
+    """从决策章节提取 {编号: 待拍板事项原文}。
 
-    表格首列是 D-n 编号，第二列是事项；表头/分隔行跳过。
-    没有该章节或没有合法编号行时返回空 dict。
+    D10：① 章节名走别名表；② 编号单元格去 markdown 修饰（`**D-4**` → `D-4`）；
+    ③ 事项去 markdown 修饰；④ 空事项也保留（由一致性检查记 error，不能静默判等）。
     """
     for title, body in _sections_of(content or ''):
-        if '待拍板决策' not in title:
+        if not any(_title_matches(title, a) for a in _DECISION_SECTION_ALIASES):
             continue
         out: dict[str, str] = {}
         for i, line in enumerate(body):
@@ -611,8 +766,11 @@ def decision_table(content: str) -> dict[str, str]:
             if _TABLE_SEP_RE.match(nxt):       # 表头行（下一行是分隔行）
                 continue
             cells = [c.strip() for c in s.strip('|').split('|')]
-            if len(cells) >= 2 and _DECISION_ID_RE.match(cells[0]):
-                out[cells[0]] = cells[1]
+            if len(cells) < 2:
+                continue
+            did = _MD_DECOR_RE.sub('', cells[0]).strip()
+            if _DECISION_ID_RE.match(did):
+                out[did] = _MD_DECOR_RE.sub('', cells[1]).strip()
         return out
     return {}
 
@@ -632,21 +790,43 @@ def check_decision_consistency(docs: dict[str, str]) -> dict:
 
     docs: {kind: 文档正文}。只检查含合法 D 编号表的文档，没有决策表的
     文档（api/test/runbook 等）自动跳过。
+
+    D10（2026-12-02）：① 任一文档有 D 编号表但 requirement 无表 → error
+    （旧版 checked=False 静默跳过，正是用户遇到的错位换马甲）；② 空事项
+    计 error（旧版两文档都空 → 判等通过）。
     """
-    authoritative = decision_table(docs.get('requirement') or '')
+    req_content = docs.get('requirement')
+    authoritative = decision_table(req_content or '')
+    all_tables = {kind: decision_table(text or '') for kind, text in docs.items()}
     if not authoritative:
-        return {'checked': False, 'errors': [], 'authoritative': {}, 'per_doc': {}}
+        others = {k: rows for k, rows in all_tables.items() if k != 'requirement' and rows}
+        if not others:
+            return {'checked': False, 'errors': [], 'authoritative': {}, 'per_doc': {}}
+        if req_content is None:
+            # requirement 文档本身不存在（历史任务 / 只写了 spec）：没有权威源可对照，
+            # 不误拦；但 requirement 文档存在却没写 D 表 → 下面记 error（D10）。
+            return {'checked': False, 'errors': [], 'authoritative': {}, 'per_doc': {}}
+        errors = [
+            f"{k} 有 {len(rows)} 条待拍板决策但 requirement 没有权威 D 表："
+            "编号空间由 requirement 独占，先在 requirement 登记 D-1~D-n 再回读"
+            for k, rows in sorted(others.items())
+        ]
+        return {'checked': True, 'errors': errors, 'authoritative': {},
+                'per_doc': {k: dict(v) for k, v in others.items()}}
     ref = {did: _norm_decision(matter) for did, matter in authoritative.items()}
-    errors = []
+    errors = [f'requirement 的待拍板决策 {did} 事项为空：权威源不得留空事项'
+              for did, matter in authoritative.items() if not matter]
     per_doc = {'requirement': dict(authoritative)}
     for kind in sorted(docs):
         if kind == 'requirement':
             continue
-        rows = decision_table(docs[kind] or '')
+        rows = all_tables.get(kind) or {}
         if not rows:
             continue
         per_doc[kind] = dict(rows)
         for did, matter in rows.items():
+            if not matter:
+                errors.append(f'{kind} 的待拍板决策 {did} 事项为空：不能靠空事项判等通过')
             if did not in ref:
                 errors.append(
                     f"{kind} 的待拍板决策 {did}「{matter}」未在 requirement 登记："

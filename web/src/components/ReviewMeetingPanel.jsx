@@ -18,25 +18,26 @@ const STATUS_LABEL = {
 const TERMINAL = ['resolved', 'rejected', 'deferred']
 const LIST_LIMIT = 10
 
+const ASK_TPL = {
+  nfr: '这条指标能作为验收标准吗？',
+  risk_assumption: '这个风险假设成立吗？',
+  error_contract: '错误码契约与调用方对齐了吗？',
+  fr_contract: '这条需求的验收口径写清楚了吗？',
+  decision_point: '这件事需要现在拍板吗？',
+  premise: '这个前提已经验证过吗？',
+  api_contract: '接口契约需要调整吗？',
+  acceptance: '验收标准可执行吗？',
+  idempotency: '幂等与重试边界清楚吗？',
+  compat: '兼容性影响评估过了吗？',
+  data_rule: '数据规则定义清楚了吗？',
+  section_gap: '这处内容需要补充还是删掉？',
+}
+
 // 无 brief 时仍能把文档切片翻译成一句人话问句。
 function askFor(p) {
   const c = (p.claim || '').trim()
   const tail = c.length > 72 ? c.slice(0, 72) + '…' : c
-  switch (p.kind) {
-    case 'nfr': return `这条指标能作为验收标准吗？「${tail}」`
-    case 'risk_assumption': return `这个风险假设成立吗？「${tail}」`
-    case 'error_contract': return `错误码契约与调用方对齐了吗？「${tail}」`
-    case 'fr_contract': return `这条需求的验收口径写清楚了吗？「${tail}」`
-    case 'decision_point': return `这件事需要现在拍板吗？「${tail}」`
-    case 'premise': return `这个前提已经验证过吗？「${tail}」`
-    case 'api_contract': return `接口契约需要调整吗？「${tail}」`
-    case 'acceptance': return `验收标准可执行吗？「${tail}」`
-    case 'idempotency': return `幂等与重试边界清楚吗？「${tail}」`
-    case 'compat': return `兼容性影响评估过了吗？「${tail}」`
-    case 'data_rule': return `数据规则定义清楚了吗？「${tail}」`
-    case 'section_gap': return `这处内容需要补充还是删掉？「${tail}」`
-    default: return `这条内容你认可吗？「${tail}」`
-  }
+  return `${ASK_TPL[p.kind] || '这条内容你认可吗？'}「${tail}」`
 }
 
 // 决策记录里的理由一律取用户批注原话（annotations.note）。
@@ -56,6 +57,119 @@ function decidedAt(p) {
     const at = String(a.at || '')
     return at > latest ? at : latest
   }, '')
+}
+
+async function fetchAllPoints(taskId) {
+  const all = []
+  let page = 1
+  for (; page <= 20; page++) {
+    const d = await api.reviewPoints(taskId, { page, size: 200, sort: 'risk_level', order: 'desc' })
+    const items = d.items || []
+    all.push(...items)
+    if (all.length >= (d.total || 0) || !items.length) break
+  }
+  return all
+}
+
+function orderPoints(all) {
+  return all.map((p, i) => ({ p, i })).sort((a, b) => {
+    const ab = a.p.brief ? 0 : 1
+    const bb = b.p.brief ? 0 : 1
+    if (ab !== bb) return ab - bb
+    const ar = RISK_RANK[a.p.risk_level] ?? 3
+    const br = RISK_RANK[b.p.risk_level] ?? 3
+    if (ar !== br) return ar - br
+    return a.i - b.i
+  }).map(x => x.p)
+}
+
+function DoneCard({ point, seq, ask }) {
+  return (
+    <div className="rm-card is-done">
+      <div className="rm-card__seq mono">{seq}</div>
+      <div className="rm-done-row">
+        <span className={`rm-verdict__badge is-${point.status}`}>{STATUS_LABEL[point.status] || point.status}</span>
+        <span className="rm-done-row__ask">{ask}</span>
+        <span className="rm-done-row__note" title={noteOf(point)}>{noteOf(point)}</span>
+      </div>
+    </div>
+  )
+}
+
+function ActiveCard({ point, seq, ask, brief, options, kind, risk, busy, pickedLabel, note, noteError, expanded, onPick, onDecide, onNoteChange, onToggle }) {
+  return (
+    <div className="rm-card">
+      <div className="rm-card__seq mono">{seq}</div>
+      <div className="rm-card__body">
+        <div className="rm-card__top">
+          <span className="rm-tag rm-tag--kind">{kind}</span>
+          <span className="rm-card__src">{point.source_doc?.kind} · {point.anchor}</span>
+        </div>
+        <div className="rm-card__ask">{ask}</div>
+        <div className="rm-card__riskline">
+          <span className={`rm-risk-chip is-${point.risk_level || 'low'}`}>风险 {risk}</span>
+          {brief.risk && <span className="rm-risk-note">{brief.risk}</span>}
+        </div>
+        {brief.why && <div className="rm-card__why">依据 · {brief.why}</div>}
+
+        {options.length > 0 && (
+          <div className="rm-options">
+            {options.map((o, i) => (
+              <button
+                key={i}
+                className={`rm-option${pickedLabel === o.label ? ' is-picked' : ''}`}
+                disabled={busy}
+                onClick={() => onPick(o)}
+              >
+                <b>{o.label}</b>
+                {o.note && <span>{o.note}</span>}
+              </button>
+            ))}
+          </div>
+        )}
+
+        <button className="rm-card__fold" onClick={onToggle} aria-expanded={!!expanded}>
+          {expanded ? '收起原文' : '查看原文'}
+        </button>
+        {expanded && <div className="rm-card__quote">{point.quote}</div>}
+
+        <div className="rm-card__note">
+          <input
+            className="rm-note"
+            placeholder="写你的判断/理由，会原样写进决策记录"
+            value={note}
+            onChange={e => onNoteChange(e.target.value)}
+          />
+          {noteError && <span className="rm-note__error" role="alert">{noteError}</span>}
+          <div className="rm-acts">
+            <button className="rm-act rm-act--ok" disabled={busy} onClick={() => onDecide('confirm')}>采纳</button>
+            <button className="rm-act rm-act--danger" disabled={busy} onClick={() => onDecide('reject')}>驳回</button>
+            <button className="rm-act rm-act--warn" disabled={busy} onClick={() => onDecide('defer')}>暂缓</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function FootBar({ busy, meeting, written, onWriteBack, onOpenMeeting }) {
+  return (
+    <div className="rm-footbar">
+      <button className="btn btn--primary" disabled={busy} onClick={onWriteBack}>
+        {busy ? '处理中…' : '一键写回决策记录'}
+      </button>
+      <button className="rm-meeting-entry" disabled={busy} onClick={onOpenMeeting}>多人会议（可选）</button>
+      {meeting && <span className="rm-footbar__hint">会议 {meeting.id} · 仍在本页逐条圈定</span>}
+      {written && written.length > 0 && (
+        <div className="rm-written" role="status">
+          <b>已写回：</b>
+          {written.map((w, i) => (
+            <span className="rm-written__item" key={i}>{w.kind} · {w.path}（{w.point_count} 点）</span>
+          ))}
+        </div>
+      )}
+    </div>
+  )
 }
 
 export default function ReviewMeetingPanel({ task, onClose }) {
@@ -78,25 +192,8 @@ export default function ReviewMeetingPanel({ task, onClose }) {
     if (!task?.id) return
     setLoading(true)
     try {
-      const all = []
-      let page = 1
-      for (;;) {
-        const d = await api.reviewPoints(task.id, { page, size: 200, sort: 'risk_level', order: 'desc' })
-        all.push(...(d.items || []))
-        if (all.length >= (d.total || 0) || !(d.items || []).length || page >= 20) break
-        page++
-      }
-      // brief 优先，其次风险高低，其余保持后端返回顺序。
-      const ordered = all.map((p, i) => ({ p, i })).sort((a, b) => {
-        const ab = a.p.brief ? 0 : 1
-        const bb = b.p.brief ? 0 : 1
-        if (ab !== bb) return ab - bb
-        const ar = RISK_RANK[a.p.risk_level] ?? 3
-        const br = RISK_RANK[b.p.risk_level] ?? 3
-        if (ar !== br) return ar - br
-        return a.i - b.i
-      }).map(x => x.p)
-      setPoints(ordered)
+      const all = await fetchAllPoints(task.id)
+      setPoints(orderPoints(all))
       if (all.length) setError(null)
     } catch (e) {
       console.error('[ReviewMeetingPanel] load failed:', e)
@@ -224,105 +321,45 @@ export default function ReviewMeetingPanel({ task, onClose }) {
           <div className="rm-list">
             {loading && <div className="rm-empty">加载中…</div>}
             {!loading && visible.map((p, idx) => {
-              const terminal = TERMINAL.includes(p.status)
               const brief = p.brief || {}
               const ask = brief.ask || askFor(p)
-              const risk = RISK_LABEL[p.risk_level] || p.risk_level || '未定'
-              const options = Array.isArray(brief.options) ? brief.options : []
               const seq = String(idx + 1).padStart(2, '0')
-
-              if (terminal) {
-                return (
-                  <div key={p.id} className="rm-card is-done">
-                    <div className="rm-card__seq mono">{seq}</div>
-                    <div className="rm-done-row">
-                      <span className={`rm-verdict__badge is-${p.status}`}>{STATUS_LABEL[p.status] || p.status}</span>
-                      <span className="rm-done-row__ask">{ask}</span>
-                      <span className="rm-done-row__note" title={noteOf(p)}>{noteOf(p)}</span>
-                    </div>
-                  </div>
-                )
-              }
-
+              if (TERMINAL.includes(p.status)) return <DoneCard key={p.id} point={p} seq={seq} ask={ask} />
               return (
-                <div key={p.id} className="rm-card">
-                  <div className="rm-card__seq mono">{seq}</div>
-                  <div className="rm-card__body">
-                    <div className="rm-card__top">
-                      <span className="rm-tag rm-tag--kind">{KIND_LABEL[p.kind] || p.kind}</span>
-                      <span className="rm-card__src">{p.source_doc?.kind} · {p.anchor}</span>
-                    </div>
-                    <div className="rm-card__ask">{ask}</div>
-                    <div className="rm-card__riskline">
-                      <span className={`rm-risk-chip is-${p.risk_level || 'low'}`}>风险 {risk}</span>
-                      {brief.risk && <span className="rm-risk-note">{brief.risk}</span>}
-                    </div>
-                    {brief.why && <div className="rm-card__why">依据 · {brief.why}</div>}
-
-                    {options.length > 0 && (
-                      <div className="rm-options">
-                        {options.map((o, i) => (
-                          <button
-                            key={i}
-                            className={`rm-option${picked[p.id] === o.label ? ' is-picked' : ''}`}
-                            disabled={busy}
-                            onClick={() => pickOption(p, o)}
-                          >
-                            <b>{o.label}</b>
-                            {o.note && <span>{o.note}</span>}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-
-                    <button
-                      className="rm-card__fold"
-                      onClick={() => setExpanded(x => ({ ...x, [p.id]: !x[p.id] }))}
-                      aria-expanded={!!expanded[p.id]}
-                    >
-                      {expanded[p.id] ? '收起原文' : '查看原文'}
-                    </button>
-                    {expanded[p.id] && <div className="rm-card__quote">{p.quote}</div>}
-
-                    <div className="rm-card__note">
-                      <input
-                        className="rm-note"
-                        placeholder="写你的判断/理由，会原样写进决策记录"
-                        value={draft[p.id] || ''}
-                        onChange={e => {
-                          setDraft(x => ({ ...x, [p.id]: e.target.value }))
-                          setNoteErr(x => ({ ...x, [p.id]: '' }))
-                        }}
-                      />
-                      {noteErr[p.id] && <span className="rm-note__error" role="alert">{noteErr[p.id]}</span>}
-                      <div className="rm-acts">
-                        <button className="rm-act rm-act--ok" disabled={busy} onClick={() => decide(p, 'confirm')}>采纳</button>
-                        <button className="rm-act rm-act--danger" disabled={busy} onClick={() => decide(p, 'reject')}>驳回</button>
-                        <button className="rm-act rm-act--warn" disabled={busy} onClick={() => decide(p, 'defer')}>暂缓</button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
+                <ActiveCard
+                  key={p.id}
+                  point={p}
+                  seq={seq}
+                  ask={ask}
+                  brief={brief}
+                  options={Array.isArray(brief.options) ? brief.options : []}
+                  kind={KIND_LABEL[p.kind] || p.kind}
+                  risk={RISK_LABEL[p.risk_level] || p.risk_level || '未定'}
+                  busy={busy}
+                  pickedLabel={picked[p.id]}
+                  note={draft[p.id] || ''}
+                  noteError={noteErr[p.id]}
+                  expanded={expanded[p.id]}
+                  onPick={o => pickOption(p, o)}
+                  onDecide={action => decide(p, action)}
+                  onNoteChange={value => {
+                    setDraft(x => ({ ...x, [p.id]: value }))
+                    setNoteErr(x => ({ ...x, [p.id]: '' }))
+                  }}
+                  onToggle={() => setExpanded(x => ({ ...x, [p.id]: !x[p.id] }))}
+                />
               )
             })}
           </div>
         )}
 
-        <div className="rm-footbar">
-          <button className="btn btn--primary" disabled={busy} onClick={writeBack}>
-            {busy ? '处理中…' : '一键写回决策记录'}
-          </button>
-          <button className="rm-meeting-entry" disabled={busy} onClick={openMeeting}>多人会议（可选）</button>
-          {meeting && <span className="rm-footbar__hint">会议 {meeting.id} · 仍在本页逐条圈定</span>}
-          {written && written.length > 0 && (
-            <div className="rm-written" role="status">
-              <b>已写回：</b>
-              {written.map((w, i) => (
-                <span className="rm-written__item" key={i}>{w.kind} · {w.path}（{w.point_count} 点）</span>
-              ))}
-            </div>
-          )}
-        </div>
+        <FootBar
+          busy={busy}
+          meeting={meeting}
+          written={written}
+          onWriteBack={writeBack}
+          onOpenMeeting={openMeeting}
+        />
       </div>
     </div>,
     document.body

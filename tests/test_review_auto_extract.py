@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """FR-1：文档推进到 review 时自动铺评审点。
 
 之前只有手动 POST /reviews/extract（前端按钮 / MCP 工具），
@@ -10,7 +9,6 @@ requirement 的验收标准「文档由 draft 推进 review 且质量门通过�
 3. 提取失败不阻塞状态推进（best-effort，失败写事件）
 4. 没有 review 状态的 kind / 非 review 状态不触发
 """
-import pytest
 from fastapi.testclient import TestClient
 
 from mio_taskhub.main import app

@@ -190,3 +190,65 @@ def test_check_doc_approved_unreachable(monkeypatch):
     allow, _ = ca.check_doc_approved("1")
     # 不可达 → 放行（不阻塞开发）
     assert allow is True
+
+
+# ── 审计 D08 / D09 / D18（2026-12-02）──────────────────────────────────
+def test_d09_word_boundary_extraction():
+    """FR 编号必须有词边界：XFR-99 / FR-10abc 不再误算。"""
+    assert c.extract_frs_from_text("XFR-99 FR-10abc FR-1") == {"FR-1"}
+
+
+def test_d09_non_goal_mention_does_not_define_fr(monkeypatch):
+    """需求正文写「明确不实现 FR-99」，代码引用 FR-99 仍要拦。"""
+    content = """# 需求
+## 功能需求
+| 编号 | 需求 |
+|---|---|
+| FR-1 | 登录 |
+## 目标与非目标
+明确不实现 FR-99（列为非目标）。
+"""
+    assert c.extract_frs_from_requirement(content) == {"FR-1"}
+    monkeypatch.setattr(fr, "collect_diff_frs", lambda *a, **k: {"FR-99"})
+    allow, reason = fr.check_fr_trace("1", "L", "R", requirement_content=content)
+    assert allow is False and "FR-99" in reason
+
+
+def test_d18_kinds_cannot_be_shrunk_by_env(monkeypatch):
+    """MIO_DOC_GATE_KINDS=plan 不能把 spec/api 从必需集里抹掉。"""
+    monkeypatch.setenv("MIO_DOC_GATE_KINDS", "plan")
+    kinds = ca.required_kinds()
+    assert set(ca.DEFAULT_KINDS).issubset(set(kinds))
+
+
+def test_d18_forced_approval_blocked_unless_ack(monkeypatch):
+    monkeypatch.setattr(ca, "get_task", lambda tid: {
+        "doc_statuses": {k: {"state": "approved", "forced": True}
+                         for k in ca.DEFAULT_KINDS},
+    })
+    allow, reason = ca.check_doc_approved("1")
+    assert allow is False and "force" in reason
+    monkeypatch.setenv("MIO_ALLOW_FORCED_DOC", "1")
+    assert ca.check_doc_approved("1")[0] is True
+
+
+def test_d08_doc_paths_track_task(monkeypatch):
+    """只登记 doc_paths（无 doc_statuses）也算已跟踪，不能靠「不设状态」放行。"""
+    monkeypatch.setattr(ca, "get_task", lambda tid: {
+        "doc_statuses": {},
+        "doc_paths": {"spec": "docs/taskhub/1/spec.md"},
+    })
+    allow, reason = ca.check_doc_approved("1")
+    assert allow is False and "spec" in reason
+
+
+def test_d08_strict_unreachable_is_fail_closed(monkeypatch):
+    import urllib.error
+
+    def boom(tid):
+        raise urllib.error.URLError("connrefused")
+
+    monkeypatch.setattr(ca, "get_task", boom)
+    assert ca.check_doc_approved("1", strict=True)[0] is False
+    monkeypatch.setenv("MIO_DOC_GATE_ALLOW_NO_HUB", "1")
+    assert ca.check_doc_approved("1", strict=True)[0] is True

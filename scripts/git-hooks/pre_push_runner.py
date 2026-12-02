@@ -33,10 +33,13 @@ def main():
         saw_task = True
         sys.stderr.write("[doc-gate] 分支 %s → 任务 %s\n" % (branch, task_id))
 
+        # D08：task 分支默认 strict——「分支写了 task id」本身就是明确关联，
+        # 不能再靠「无 doc_statuses / 服务不可达 / 脚本异常」三种方式绕过门控。
+        # 显式 MIO_DOC_GATE_ALLOW_NO_HUB=1 才回退宽松（逃生舱，需人工确认）。
         try:
-            allow1, reason1 = check_doc_approved(task_id)
+            allow1, reason1 = check_doc_approved(task_id, strict=True)
         except Exception as e:
-            allow1, reason1 = True, "check_doc_approved 异常（已放行）：%s" % e
+            allow1, reason1 = False, "check_doc_approved 异常（fail-closed）：%s" % e
         sys.stderr.write("  [docs]    " + reason1 + "\n")
         if not allow1:
             block = True
@@ -44,7 +47,7 @@ def main():
         try:
             allow2, reason2 = check_fr_trace(task_id, local_sha, remote_sha)
         except Exception as e:
-            allow2, reason2 = True, "check_fr_trace 异常（已放行）：%s" % e
+            allow2, reason2 = False, "check_fr_trace 异常（fail-closed）：%s" % e
         sys.stderr.write("  [FR-n]    " + reason2 + "\n")
         if not allow2:
             block = True

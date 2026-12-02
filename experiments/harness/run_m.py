@@ -300,7 +300,11 @@ def _mk_task(client, *, title: str, workspace: Optional[Path] = None,
         elif k == "spec":
             content = QUALIFIED_SPEC
         elif k == "requirement":
-            content = "# 需求\nFR-1 需求一。FR-2 需求二。FR-3 需求三。\n"
+            # D10：requirement 是 D 编号权威源；spec(Qualified_SPEC) 里的 D-1
+            # 必须在此登记，否则推进 spec→review 会被跨文档一致性门拦下。
+            content = ("# 需求\nFR-1 需求一。FR-2 需求二。FR-3 需求三。\n"
+                       "## 待拍板决策\n| 编号 | 待拍板事项 |\n|---|---|\n"
+                       "| D-1 | token 有效期 |\n")
         else:
             content = f"# {k}\n契约内容 FR-1 FR-2 FR-3。\n"
         (ws / f"{k}.md").write_text(content, encoding="utf-8")

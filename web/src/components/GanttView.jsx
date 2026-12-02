@@ -4,7 +4,7 @@ import { computeCPM } from '../cpm'
 
 const MIN_SCALE = 6            // px / 分钟 下限
 const TRACK_BASE = 800         // 目标可视宽度 px（不足时放宽到下限）
-const LABEL_W = 150            // 行标题列宽 px
+const LABEL_W = 210            // 行标题列宽 px（原 150 让任务名几乎全截断）
 const ROW_H = 44               // 每行高度 px
 
 // 刻度粒度：找满足 粒度*scale >= 70px 的最小整粒度（分钟），总刻度数上限 60
@@ -22,8 +22,44 @@ const GROUP_MODES = [
   { id: 'project', label: '项目' },
 ]
 
+const taskBarClass = (isDone, isCrit, hl) =>
+  ['gantt__bar', isDone && 'is-done', isCrit && 'is-critical', hl && 'is-hovered'].filter(Boolean).join(' ')
+
+function GanttTaskBar({ t, cpm, scale, showFloat, conn, hoveredId, setHoveredId, onOpen }) {
+  const es = cpm.es[t.id], ef = cpm.ef[t.id], ls = cpm.ls[t.id], dur = ef - es
+  // cpm.js 对已完成任务的工期算 0（依赖排序用），画成 3px 小点等于没画。
+  // 甘特图展示时给固定 45min 的"已完成"标记条（灰色），不参与 CPM，
+  // 只是让历史任务在图上有可见、可辨识的形态。
+  const isDone = t.state === 'completed' || t.stage === 'done' || t.stage === 'cancelled'
+  const barDur = isDone ? 45 : dur
+  const barW = Math.max(barDur * scale, 3)
+  const floatW = Math.max(ls - ef, 0)
+  const isCrit = cpm.critical[t.id]
+  const hl = hoveredId && (hoveredId === t.id || conn.has(t.id))
+  return (
+    <div className="gantt__cell" style={{ left: es * scale, width: barW }}>
+      {showFloat && !isDone && floatW > 0 && (
+        <div className="gantt__float" style={{ left: barW, width: floatW * scale }} />
+      )}
+      <button className={taskBarClass(isDone, isCrit, hl)}
+        data-gantt-bar={t.id}
+        style={{ width: barW }}
+        onMouseEnter={() => setHoveredId(t.id)}
+        onMouseLeave={() => setHoveredId(null)}
+        onClick={() => onOpen && onOpen(t)}
+        aria-label={`任务 ${t.title}，工期 ${fmtDur(dur)}${isCrit ? '，关键路径' : `，浮动 ${fmtDur(ls - es)}`}`}
+        title={`${t.title}  [${fmtDur(es)} → ${fmtDur(ef)}]`}>
+        <span className="gantt__bar-txt">{t.title}</span>
+      </button>
+    </div>
+  )
+}
+
 export default function GanttView({ tasks, onOpen }) {
   const [groupMode, setGroupMode] = useState('task')
+  // 浮动时间条在依赖稀疏时几乎铺满每一行（本数据 19 任务 / 8h 工期），
+  // 满屏斜纹会彻底压过任务条。默认关闭，需要分析 slack 时再开启。
+  const [showFloat, setShowFloat] = useState(false)
   const [hoveredId, setHoveredId] = useState(null)
   const [bars, setBars] = useState({})      // id → { left, top, width }（DOM 测量）
   const bodyRef = useRef(null)
@@ -123,6 +159,9 @@ export default function GanttView({ tasks, onOpen }) {
             <button key={m.id} className={`btn btn--ghost gantt__group-btn${groupMode === m.id ? ' is-active' : ''}`}
               onClick={() => setGroupMode(m.id)} aria-pressed={groupMode === m.id}>{m.label}</button>
           ))}
+          <button className={`btn btn--ghost gantt__group-btn${showFloat ? ' is-active' : ''}`}
+            onClick={() => setShowFloat(v => !v)} aria-pressed={showFloat}
+            title="显示/隐藏任务的浮动时间（slack）条">浮动时间</button>
         </div>
         <div className="gantt__metrics">
           <span>总工期 {fmtDur(cpm.total)}</span>
@@ -137,6 +176,17 @@ export default function GanttView({ tasks, onOpen }) {
       <div className="gantt__body" ref={bodyRef}>
         <div className="gantt__axis" style={{ marginLeft: labelOffset }}>
           <div className="gantt__axis-grid" style={{ width: trackW }}>
+            {/* 冲突/并行度是全局时间段，只在时间轴画一次；
+                原先每行 track 都重复渲染一遍 → 15 行 × 7 段 = 满屏红色网格 */}
+            {cpm.parallelProfile.map((s, i) => (
+              <div key={`p${i}`} className="gantt__parallel"
+                   style={{ left: s.start * scale, width: (s.end - s.start) * scale, opacity: Math.min(0.05 * s.count, 0.18) }} />
+            ))}
+            {cpm.resourceConflicts.map((s, i) => (
+              <div key={`c${i}`} className="gantt__conflict"
+                   style={{ left: s.start * scale, width: (s.end - s.start) * scale }}
+                   title={`资源冲突 ${fmtDur(s.start)} → ${fmtDur(s.end)}`} />
+            ))}
             {ticks.map((t, i) => (
               <div key={i} className="gantt__tick" style={{ left: t * scale }}>
                 <span>{i > 0 ? fmtDur(t) : '0'}</span>
@@ -164,34 +214,11 @@ export default function GanttView({ tasks, onOpen }) {
                 {row.tasks.length > 1 && <span className="gantt__row-count">{row.tasks.length}</span>}
               </div>
               <div className="gantt__track" style={{ width: trackW }}>
-                {/* 冲突背景 */}
-                {cpm.resourceConflicts.map(s => (
-                  <div key={`c${s.start}-${s.end}`} className="gantt__conflict" style={{ left: s.start * scale, width: (s.end - s.start) * scale }} />
+                {row.tasks.map(t => (
+                  <GanttTaskBar key={t.id} t={t} cpm={cpm} scale={scale}
+                    showFloat={showFloat} conn={conn} hoveredId={hoveredId}
+                    setHoveredId={setHoveredId} onOpen={onOpen} />
                 ))}
-                {/* 并行度背景 */}
-                {cpm.parallelProfile.map(s => (
-                  <div key={`p${s.start}-${s.end}`} className="gantt__parallel" style={{ left: s.start * scale, width: (s.end - s.start) * scale, opacity: Math.min(0.06 * s.count, 0.3) }} />
-                ))}
-                {row.tasks.map(t => {
-                  const es = cpm.es[t.id], ef = cpm.ef[t.id], ls = cpm.ls[t.id], dur = ef - es
-                  const isCrit = cpm.critical[t.id]
-                  const hl = hoveredId && (hoveredId === t.id || conn.has(t.id))
-                  return (
-                    <div key={t.id} className="gantt__cell" style={{ left: es * scale, width: dur * scale }}>
-                      <div className="gantt__float" style={{ left: (ef - es) * scale, width: Math.max(ls - ef, 0) * scale }} />
-                      <button className={`gantt__bar${isCrit ? ' is-critical' : ''}${hl ? ' is-hovered' : ''}`}
-                        data-gantt-bar={t.id}
-                        style={{ width: Math.max(dur * scale, 3) }}
-                        onMouseEnter={() => setHoveredId(t.id)}
-                        onMouseLeave={() => setHoveredId(null)}
-                        onClick={() => onOpen && onOpen(t)}
-                        aria-label={`任务 ${t.title}，工期 ${fmtDur(dur)}${isCrit ? '，关键路径' : `，浮动 ${fmtDur(ls - es)}`}`}
-                        title={`${t.title}  [${fmtDur(es)} → ${fmtDur(ef)}]`}>
-                        <span className="gantt__bar-txt">{t.title}</span>
-                      </button>
-                    </div>
-                  )
-                })}
               </div>
             </div>
           )

@@ -80,6 +80,10 @@ export default function SettingsView() {
 
       {err && <p className="update-banner__err">操作失败：{err}</p>}
       {hint && <p className="detail-muted">{hint}</p>}
+      {/* 长错误串放全宽错误条，不塞进 200px 的窄卡片里折成 5 行 */}
+      {(state === 'check_failed' || state === 'failed') && (
+        <p className="update-banner__err" role="alert">{label}</p>
+      )}
 
       <h3 className="mio-sec">软件更新</h3>
       <div className="mio-cards">
@@ -89,7 +93,7 @@ export default function SettingsView() {
         </div>
         <div className="mio-card">
           <div className="mio-card__t">状态</div>
-          <div className="mio-status">{label}</div>
+          <div className="mio-status">{state === 'check_failed' ? '检查更新失败' : state === 'failed' ? '更新失败' : label}</div>
         </div>
         <div className="mio-card">
           <div className="mio-card__t">更新通道</div>

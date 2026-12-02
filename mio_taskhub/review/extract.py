@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """研发评审会：rule-only 评审点提取器（正式模块）。
 
 由 E:/tmp/review-meeting-docs/probe_batch_v2.py 转正。
@@ -103,46 +102,35 @@ def is_bare_short_heading(claim: str, quote: str) -> bool:
     stripped = re.sub(r'^\d+(?:\.\d+)*\s*', '', claim.strip())
     if len(stripped) > 8:
         return False
-    if quote and quote.strip() != claim.strip():
-        return False
-    return True
+    return not (quote and quote.strip() != claim.strip())
+
+
+# 顺序即优先级。first 为 False 时只看标题，True 时看正文+标题。
+_KIND_RULES: tuple[tuple[str, str, bool], ...] = (
+    (r'\bnfr\s*[-–]?\s*\d', 'nfr', True),
+    (r'\bfr\s*[-–]?\s*\d', 'fr_contract', True),
+    (r'\bac\s*[-–]?\s*\d', 'acceptance', True),
+    (r'\bc\s*[-–]\s*\d|\bq\d', 'risk_assumption', True),
+    (r'错误码|\b[45]\d\d\b', 'error_contract', True),
+    (r'幂等|重试', 'idempotency', False),
+    (r'兼容|废弃|deprecat', 'compat', False),
+    (r'范围|边界', 'scope_boundary', False),
+    (r'认证|鉴权', 'premise', True),
+    (r'超时|并发|性能', 'risk', False),
+    (r'待拍板|决策', 'decision_point', False),
+    (r'风险假设|假设|依赖|待确认|遗留|风险', 'risk_assumption', False),
+    (r'接口|枚举', 'functional', False),
+    (r'非功能', 'nfr', False),
+    (r'数据|字段', 'data_rule', False),
+)
 
 
 def infer_kind(text: str, title: str) -> str:
     """按行内容 + 章节标题推断类型，不依赖硬编码章节名。"""
     s = (text + ' ' + title).lower()
-    if re.search(r'\bnfr\s*[-–]?\s*\d', s):
-        return 'nfr'
-    if re.search(r'\bfr\s*[-–]?\s*\d', s):
-        return 'fr_contract'
-    if re.search(r'\bac\s*[-–]?\s*\d', s):
-        return 'acceptance'
-    if re.search(r'\bc\s*[-–]\s*\d|\bq\d', s):
-        return 'risk_assumption'
-    if '错误码' in title or re.search(r'\b[45]\d\d\b', text):
-        return 'error_contract'
-    if '幂等' in title or '重试' in title:
-        return 'idempotency'
-    if '兼容' in title or '废弃' in title or 'deprecat' in s:
-        return 'compat'
-    if '范围' in title or '边界' in title:
-        return 'scope_boundary'
-    if '认证' in title or '鉴权' in title or '鉴权' in text:
-        return 'premise'
-    if '超时' in title or '并发' in title or '性能' in title:
-        return 'risk'
-    if '待拍板' in title or '决策' in title:
-        return 'decision_point'
-    if '风险假设' in title or '假设' in title:
-        return 'risk_assumption'
-    if '依赖' in title or '待确认' in title or '遗留' in title or '风险' in title:
-        return 'risk_assumption'
-    if '接口' in title or '枚举' in title:
-        return 'functional'
-    if '非功能' in title:
-        return 'nfr'
-    if '数据' in title or '字段' in title:
-        return 'data_rule'
+    for pattern, kind, scan_body in _KIND_RULES:
+        if re.search(pattern, s if scan_body else title.lower()):
+            return kind
     return 'section_gap'
 
 
@@ -160,7 +148,41 @@ def norm(claim: str) -> str:
     return re.sub(r'[\s\*`\|\-—–/（）()【】\[\]：:，,。.]', '', claim).lower()
 
 
-def extract_review_points(content: str, task_id: str, kind: str = None):
+def _pave_section(body, anchor, limit=None):
+    """把一段正文铺成 [(anchor_suffix, claim, quote)]。
+
+    递归下钻：H3 → H4 → 表格行 + 列表项，每一层都检查，不再以
+    「子节数量 >=2」为前提（单 H3 下仍有 H4 任务卡是真实场景）。
+    """
+    out = []
+    subs = _split_by_heading(body, '###')
+    if len(subs) >= 2:
+        for h, hb in subs:
+            out.extend(_pave_section(hb, anchor + ' > ' + h, limit))
+        return out
+    h4s = _split_by_heading(body, '####')
+    if len(h4s) >= 2:
+        for h4, h4b in h4s:
+            items = list_items(h4b)
+            sub_line = ' '.join(x[1] for x in items) if items else ' / '.join(x[1] for x in data_rows(h4b))
+            out.append((anchor + ' > ' + h4, h4[:CLAIM_MAX], sub_line[:QUOTE_MAX]))
+        return out
+    rows = data_rows(body)
+    items = list_items(body)
+    for ri, claim in rows:
+        out.append((anchor + ' 表L%d' % (ri + 1),
+                    claim[:CLAIM_MAX], claim[:QUOTE_MAX]))
+    for li, line in items:
+        claim = re.sub(r'^\s*[-*]\s+', '', line)
+        out.append((anchor + ' 列L%d' % (li + 1),
+                    claim[:CLAIM_MAX], line[:QUOTE_MAX]))
+    if not rows and not items:
+        head = anchor.split(' > ')[-1]
+        out.append((anchor, head[:CLAIM_MAX], head[:200]))
+    return out
+
+
+def extract_review_points(content: str, task_id: str, kind: str | None = None):
     """按文档结构铺评审点。
 
     返回 (points, stats)。points 每项含：
@@ -176,49 +198,12 @@ def extract_review_points(content: str, task_id: str, kind: str = None):
     seq = 0
     section_stats = []
 
-    def _pave(body, anchor, limit=None):
-        """把一段正文铺成 [(anchor_suffix, claim, quote)]。
-
-        递归下钻：H3 → H4 → 表格行 + 列表项，每一层都检查，不再以
-        「子节数量 >=2」为前提（单 H3 下仍有 H4 任务卡是真实场景）。
-        """
-        out = []
-        subs = _split_by_heading(body, '###')
-        if len(subs) >= 2:
-            for h, hb in subs:
-                out.extend(_pave(hb, anchor + ' > ' + h, limit))
-            return out
-        h4s = _split_by_heading(body, '####')
-        if len(h4s) >= 2:
-            for h4, h4b in h4s:
-                items = list_items(h4b)
-                if items:
-                    sub_line = ' '.join(x[1] for x in items)
-                else:
-                    sub_line = ' / '.join(x[1] for x in data_rows(h4b))
-                out.append((anchor + ' > ' + h4, h4[:CLAIM_MAX],
-                            sub_line[:QUOTE_MAX]))
-            return out
-        rows = data_rows(body)
-        items = list_items(body)
-        for ri, claim in rows:
-            out.append((anchor + ' 表L%d' % (ri + 1),
-                        claim[:CLAIM_MAX], claim[:QUOTE_MAX]))
-        for li, line in items:
-            claim = re.sub(r'^\s*[-*]\s+', '', line)
-            out.append((anchor + ' 列L%d' % (li + 1),
-                        claim[:CLAIM_MAX], line[:QUOTE_MAX]))
-        if not rows and not items:
-            head = anchor.split(' > ')[-1]
-            out.append((anchor, head[:CLAIM_MAX], head[:200]))
-        return out
-
     for title, body in sections:
         if any(k in title for k in SKIP_SECTIONS):
             section_stats.append((title, 0, 'skip-meta'))
             continue
 
-        units = _pave(body, title)
+        units = _pave_section(body, title)
         added = 0
         for anchor, claim, quote in units:
             if is_meta_row(claim) or is_bare_short_heading(claim, quote):
@@ -230,19 +215,19 @@ def extract_review_points(content: str, task_id: str, kind: str = None):
                 continue
             seen.add(key)
             seq += 1
-            points.append(dict(
-                id='RP-%s-%02d' % (prefix, seq),
-                kind=infer_kind(claim, title),
-                risk=infer_risk(claim, title),
-                section=title,
-                anchor=anchor,
-                claim=claim,
-                quote=quote,
-                dedup_key=key,
-                origin='rule',
-                status='candidate',
-                source_kind=kind,
-            ))
+            points.append({
+                'id': 'RP-%s-%02d' % (prefix, seq),
+                'kind': infer_kind(claim, title),
+                'risk': infer_risk(claim, title),
+                'section': title,
+                'anchor': anchor,
+                'claim': claim,
+                'quote': quote,
+                'dedup_key': key,
+                'origin': 'rule',
+                'status': 'candidate',
+                'source_kind': kind,
+            })
             added += 1
         section_stats.append((title, added, 'recursive'))
 

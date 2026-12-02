@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """研发评审会 REST 端点（任务 a20f3f9f，契约见 docs/taskhub/review-meeting/api.md §18）。
 
 POST   /reviews/extract                      规则提取 + 落 review_point
@@ -25,14 +24,23 @@ from sqlalchemy import case
 from sqlmodel import Session, select
 
 from mio_taskhub.db import get_session
-from mio_taskhub.doc_quality import check_content
 from mio_taskhub.doc_paths import doc_path_of
+from mio_taskhub.doc_quality import check_content
 from mio_taskhub.events import emit_event
 from mio_taskhub.models import (
-    Decision, Discussion, DiscussionMessage, ReviewPoint, Subtask, Task, TaskReview,
+    Decision,
+    Discussion,
+    DiscussionMessage,
+    ReviewPoint,
+    Subtask,
+    Task,
+    TaskReview,
 )
 from mio_taskhub.review import (
-    document_version, enhance_with_llm, extract_review_points, task8_of,
+    document_version,
+    enhance_with_llm,
+    extract_review_points,
+    task8_of,
 )
 
 # FR-3：LLM enhancer 注入点。默认 None（无 LLM 配置 → 直接降级，不联网）。
@@ -365,13 +373,25 @@ def _serialize_point(p: ReviewPoint) -> dict:
 
 # ── 18.1 extract ──────────────────────────────────────────────────────────
 
-@router.post('/extract')
-def extract_points(body: dict, db: Session = Depends(get_session)):
-    task_id = str(body.get('task_id') or '').strip()
-    if not task_id:
-        _err(422, 'task_id 必填。你要做的是：传任务 ID，如 "a20f3f9f"')
-    t = _task_or_404(task_id, db)
+def _backfill_existing(exists, p: dict, db: Session) -> int:
+    """历史点回填：老版本只落原文切片，重跑时按新规则补齐评审视角。
 
+    不删点、不改 claim（保住可追溯与 H5 口径）。返回是否补了字段（0/1）。
+    """
+    if (exists.why_it_matters or '').strip():
+        return 0
+    why, review_risk, action = _review_judgement(p)
+    exists.why_it_matters = why
+    exists.suggested_action = action
+    if exists.risk_level != 'high':
+        exists.risk_level = review_risk
+    exists.updated_at = _now()
+    db.add(exists)
+    return 1
+
+
+def _extract_kinds_and_gate(t: Task, body: dict) -> list:
+    """校验 kinds 参数并跑文档质量门，返回合法 kinds。"""
     kinds = body.get('kinds')
     if kinds is None:
         kinds = list(EXTRACT_KINDS)
@@ -388,7 +408,11 @@ def extract_points(body: dict, db: Session = Depends(get_session)):
         if q and (q.get('errors') or q.get('score', 100) < 80):
             _err(409, f'文档 {k} 质量门未过（errors={len(q.get("errors") or [])}，'
                       f'score={q.get("score")}）。你要做的是：先修文档质量再提取')
+    return kinds
 
+
+def _collect_candidates(t: Task, kinds: list, db: Session):
+    """收集本批候选点，返回 (candidates, skipped, versions, rule_judged, cluster_claims)。"""
     # 全局 seq（跨文档连续，避免 RP-id 撞 (task_id,seq) 唯一约束）
     max_seq = db.exec(select(ReviewPoint.seq).where(ReviewPoint.task_id == t.id)
                       .order_by(ReviewPoint.seq.desc())).first() or 0
@@ -406,8 +430,6 @@ def extract_points(body: dict, db: Session = Depends(get_session)):
         if old.cluster_id:
             cluster_claims.setdefault(old.cluster_id, set()).add(norm_key(old.claim))
 
-    # 先收集本批所有候选 dict（带全局 id / source / cluster），再统一跑 LLM（FR-3）
-    # rule_judged：本次补上评审视角的点数（含历史点回填）
     candidates, skipped, versions, rule_judged = [], 0, {}, 0
     for k in kinds:
         content, rel, state = _doc_content(t, k)
@@ -425,17 +447,7 @@ def extract_points(body: dict, db: Session = Depends(get_session)):
             )).first()
             if exists:
                 skipped += 1
-                # 历史点回填：老版本提取只落原文切片，why/risk/suggestion 为空。
-                # 重跑时按新规则补齐，不删点、不改 claim（保住可追溯与 H5 口径）。
-                if not (exists.why_it_matters or '').strip():
-                    why, review_risk, action = _review_judgement(p)
-                    exists.why_it_matters = why
-                    exists.suggested_action = action
-                    if exists.risk_level != 'high':
-                        exists.risk_level = review_risk
-                    exists.updated_at = _now()
-                    db.add(exists)
-                    rule_judged += 1
+                rule_judged += _backfill_existing(exists, p, db)
                 if exists.cluster_id:
                     cluster_claims.setdefault(exists.cluster_id, set()).add(norm_key(p['claim']))
                 continue
@@ -451,6 +463,17 @@ def extract_points(body: dict, db: Session = Depends(get_session)):
                 'origin': 'rule', 'rule_version': 'v1',
             })
             candidates.append(p)
+    return candidates, skipped, versions, rule_judged, cluster_claims
+
+
+@router.post('/extract')
+def extract_points(body: dict, db: Session = Depends(get_session)):
+    task_id = str(body.get('task_id') or '').strip()
+    if not task_id:
+        _err(422, 'task_id 必填。你要做的是：传任务 ID，如 "a20f3f9f"')
+    t = _task_or_404(task_id, db)
+    kinds = _extract_kinds_and_gate(t, body)
+    candidates, skipped, versions, rule_judged, cluster_claims = _collect_candidates(t, kinds, db)
 
     # FR-3：LLM 增强（默认无 enhancer → 直接降级；不增删点，删点指令被忽略）
     llm_applied, degraded = 0, None
@@ -460,7 +483,7 @@ def extract_points(body: dict, db: Session = Depends(get_session)):
         if _LLM_ENHANCER:
             try:
                 raw = _LLM_ENHANCER(candidates, {'task_id': t.id, 'kinds': kinds})
-            except Exception as e:  # noqa: BLE001
+            except Exception as e:
                 degraded = 'error:%s' % type(e).__name__
         candidates, llm_applied, degraded = enhance_with_llm(
             candidates, lambda pts, ctx: raw, {'task_id': t.id}) if raw else (candidates, 0, degraded or 'no_enhancer')
@@ -643,7 +666,7 @@ def decide_point(point_id: str, body: dict, db: Session = Depends(get_session)):
         # rationale 即评审人批注原话，原样存入 annotations（写回时直接消费，不用模板覆盖）
         if rationale:
             note = {'type': 'note', 'author': reviewer, 'text': rationale, 'at': _iso(_now())}
-            p.annotations = list(p.annotations or []) + [note]
+            p.annotations = [*list(p.annotations or []), note]
         db.add(p)
 
     decision_id = None
@@ -695,7 +718,7 @@ def open_meeting(body: dict, db: Session = Depends(get_session)):
     task_id = str(body.get('task_id') or '').strip()
     if not task_id:
         _err(422, 'task_id 必填。你要做的是：传任务 ID')
-    t = _task_or_404(task_id, db)
+    _task_or_404(task_id, db)
 
     active = db.exec(select(Discussion).where(
         Discussion.task_id == task_id, Discussion.mode == 'review',

@@ -1028,9 +1028,11 @@ html[data-theme="light"] .inbox-strip__row:hover { background: rgba(139, 92, 246
 .overlay:has(.rm-panel) { z-index: 260; }
 .rm-overlay { padding: 24px; }
 
-/* --- 面板容器：居中宽屏，玻璃质感，内容区独立滚动 --- */
+/* --- 面板容器：居中宽屏，玻璃质感，内容区独立滚动 ---
+   1080px（原 880）：1512 屏上占比 58%→71%。评审会是文本密集的逐条拍板清单
+   （问句 + 方案圈定 + 原文引用 + 批注），加宽后选项 chip 少换行、引用少折行。 */
 .rm-panel {
-  width: min(880px, calc(100vw - 72px));
+  width: min(1080px, calc(100vw - 72px));
   max-height: calc(100vh - 56px);
   display: flex; flex-direction: column;
   color: var(--ink);
@@ -1058,7 +1060,7 @@ html[data-theme="light"] .inbox-strip__row:hover { background: rgba(139, 92, 246
 .rm-head__titles { min-width: 0; }
 .rm-head__titles h3 { margin: 0; font-size: 15px; font-weight: 700; letter-spacing: .01em; }
 .rm-head__sub {
-  margin: 2px 0 0; max-width: 44vw;
+  margin: 2px 0 0; max-width: 56ch;
   font-size: 11px; color: var(--ink-faint);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }

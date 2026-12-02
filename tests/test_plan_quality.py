@@ -93,9 +93,9 @@ def test_section_any_accepts_historical_naming():
 |---|---|
 | 1 | 改造后端 |
 ## 验证清单
-跑 TC-1。
+跑 TC-1~TC-5，全绿且覆盖全部 FR 才算通过。
 ## 风险与回滚
-失败回滚。
+下游超时则降级到规则提取；仍失败则回滚到上一批产物。
 """
     assert check_content('plan', alt)['errors'] == []
 

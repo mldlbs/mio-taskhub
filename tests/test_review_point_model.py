@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """ReviewPoint 表：建表、默认值、(task_id, seq) 唯一约束。"""
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session

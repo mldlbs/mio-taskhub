@@ -91,7 +91,42 @@ def get_doc_content(task_id, kind):
 
 
 def extract_frs_from_text(text):
-    return {"FR-" + m.group(1) for m in re.finditer(r"FR-(\d+)", text)}
+    # D09：加词边界——`XFR-99` / `FR-10abc` 不再被当成 FR-99 / FR-10。
+    return {m.group(0) for m in re.finditer(r"\bFR-\d+\b", text or "")}
+
+
+# D09：需求文档「不实现 FR-99（列为非目标）」这种正文提及不能再算定义。
+# 只认「功能需求」章节表格首列；没有表格的历史文档才退回全文（且排除否定语境）。
+_NEGATION_RE = re.compile(r"不实现|非目标|不做|排除|不在范围|不支持|不涉及")
+
+
+def extract_frs_from_requirement(content):
+    """从需求文档抽取「真正定义」的 FR-n 集合（D09）。"""
+    lines = (content or "").splitlines()
+    in_section = False
+    defined: set = set()
+    for line in lines:
+        s = line.strip()
+        if s.startswith("## "):
+            # 精确排除「非功能需求」——否则它的表格首列也会混进来
+            in_section = "功能需求" in s and "非功能需求" not in s
+            continue
+        if not in_section or not s.startswith("|") or _TABLE_SEP_RE.match(s):
+            continue
+        cells = [c.strip() for c in s.strip("|").split("|")]
+        if cells:
+            defined |= {m.group(0) for m in re.finditer(r"\bFR-\d+\b", cells[0])}
+    if defined:
+        return defined
+    # 兼容没有「功能需求」表格的历史文档：全文词边界，但排除非目标语境。
+    for line in lines:
+        if _NEGATION_RE.search(line):
+            continue
+        defined |= {m.group(0) for m in re.finditer(r"\bFR-\d+\b", line)}
+    return defined
+
+
+_TABLE_SEP_RE = re.compile(r"^\|[\s:\-|]+\|\s*$")
 
 
 def _commit_ts(sha):

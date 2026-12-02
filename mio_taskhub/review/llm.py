@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """FR-3 LLM 增强与降级（任务 a20f3f9f）。
 
 核心约束（勿回退）：
@@ -20,31 +19,51 @@ VALID_RISK = ('high', 'medium', 'low')
 VALID_ACTION = ('confirm', 'clarify', 'decide', 'test', 'out_of_scope')
 
 
+def _enhancement_fields(it: dict) -> dict:
+    """从单条 LLM 建议里抽取合法字段（未知字段一律忽略）。"""
+    fields: dict = {}
+    why = str(it.get('why_it_matters') or '').strip()
+    if why:
+        fields['why_it_matters'] = why[:1000]
+    risk = str(it.get('risk_level') or '').strip().lower()
+    if risk in VALID_RISK:
+        fields['risk_level'] = risk
+    action = str(it.get('suggested_action') or '').strip().lower()
+    if action in VALID_ACTION:
+        fields['suggested_action'] = action
+    cid = str(it.get('cluster_id') or '').strip()
+    if cid:
+        fields['cluster_id_suggestion'] = cid[:64]
+    return fields
+
+
+def _normalize_raw(raw):
+    """把 LLM 原始返回归一到 {'points': [...]}；非法形态返回 None。"""
+    if not raw:
+        return None
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except (ValueError, TypeError):
+            return None
+    if isinstance(raw, list):
+        return {'points': raw}
+    if isinstance(raw, dict) and isinstance(raw.get('points'), list):
+        return raw
+    return None
+
+
 def parse_enhancement(raw, points):
     """把 LLM 原始返回解析为 {point_id: {field: value}}。
 
     只接受 dict / list[{id, ...}] 两种形态；任何异常返回 {}（降级）。
     """
-    if not raw:
+    normalized = _normalize_raw(raw)
+    if not normalized:
         return {}
-    if isinstance(raw, str):
-        try:
-            raw = json.loads(raw)
-        except (ValueError, TypeError):
-            return {}
-    if not isinstance(raw, dict) or 'points' not in raw:
-        # 兼容直接返回 list 的 LLM
-        if isinstance(raw, list):
-            raw = {'points': raw}
-        else:
-            return {}
-    items = raw.get('points')
-    if not isinstance(items, list):
-        return {}
-
     known = {p['id']: p for p in points}
     out = {}
-    for it in items:
+    for it in normalized['points']:
         if not isinstance(it, dict):
             continue
         pid = str(it.get('id') or it.get('point_id') or '')
@@ -54,19 +73,7 @@ def parse_enhancement(raw, points):
         if any(k in it for k in ('delete', 'drop', 'remove', 'drop_point')):
             log.warning('LLM 返回删点指令，已忽略：%s', pid)
             continue
-        fields = {}
-        why = str(it.get('why_it_matters') or '').strip()
-        if why:
-            fields['why_it_matters'] = why[:1000]
-        risk = str(it.get('risk_level') or '').strip().lower()
-        if risk in VALID_RISK:
-            fields['risk_level'] = risk
-        action = str(it.get('suggested_action') or '').strip().lower()
-        if action in VALID_ACTION:
-            fields['suggested_action'] = action
-        cid = str(it.get('cluster_id') or '').strip()
-        if cid:
-            fields['cluster_id_suggestion'] = cid[:64]
+        fields = _enhancement_fields(it)
         if fields:
             out[pid] = fields
     return out
@@ -83,7 +90,7 @@ def enhance(points, enhancer=None, ctx=None):
         return points, 0, 'no_enhancer' if points else 'no_points'
     try:
         raw = enhancer(points, ctx or {})
-    except Exception as e:  # noqa: BLE001 —— 任何 LLM 异常都降级
+    except Exception as e:
         log.warning('LLM enhancer 异常，降级为纯 rule：%s', e)
         return points, 0, 'error:%s' % type(e).__name__
     parsed = parse_enhancement(raw, points)

@@ -251,6 +251,9 @@ input, textarea, select { font-family: inherit; }
 .meter.is-live .meter__value { color: var(--accent); }
 
 .mission__right { margin-left: auto; display: flex; align-items: center; gap: 16px; }
+/* 顶栏按钮不可被 filters/meters 挤压折行：实测曾压到 118px 宽、高 56px，
+   「＋ 新建任务」断成两行。锁宽 + 不换行。 */
+.mission__right > .btn--accent { flex: 0 0 auto; white-space: nowrap; }
 
 .mission__filters { display: flex; gap: 8px; }
 .fsel {
@@ -3271,15 +3274,37 @@ textarea.inp { resize: vertical; font-family: inherit; line-height: 1.5; }
 .gantt__row-label-txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gantt__row-count { font-size: 10.5px; color: var(--ink-faint); }
 .gantt__track { position: relative; flex: 1; }
-.gantt__conflict { position: absolute; top: 0; height: 100%; background: rgba(255, 92, 92, 0.15); border-left: 2px solid rgba(255, 92, 92, 0.6); }
-.gantt__parallel { position: absolute; top: 0; height: 100%; background: var(--accent); }
+/* 资源冲突：全局时间段，画在时间轴底部的一条细标尺上（不再每行重复） */
+/* 冲突是"并行数 > agent 数"的启发式提醒而非故障，用琥珀虚线，
+   避免一条贯穿全程的红色实线被误读为系统故障 */
+.gantt__conflict {
+  position: absolute; bottom: 1px; height: 3px; z-index: 2; border-radius: 2px;
+  background: repeating-linear-gradient(90deg, var(--warn) 0 5px, transparent 5px 8px);
+  opacity: 0.8;
+}
+.gantt__parallel { position: absolute; top: 0; bottom: 6px; background: var(--accent); }
 .gantt__cell { position: absolute; top: 0; height: 100%; overflow: visible; }
-.gantt__bar { position: absolute; top: 10px; height: 24px; border-radius: 5px; border: 1px solid var(--line-strong); background: var(--panel); color: var(--ink); font-size: 11px; padding: 0 8px; display: flex; align-items: center; overflow: hidden; cursor: pointer; }
-/* 关键路径红条：甘特图强调"时间风险" — danger；TopoView is-critical  — accent 强调"结构关键"，两者刻意区 — */
+.gantt__bar {
+  position: absolute; top: 10px; height: 24px; border-radius: 5px;
+  border: 1px solid transparent;
+  background: var(--accent); color: var(--accent-ink);
+  font-size: 11px; padding: 0 8px; display: flex; align-items: center;
+  overflow: hidden; cursor: pointer;
+}
+/* 已完成（CPM 工期 0，仅为可见性给固定标记宽度）：弱化但不消失 */
+.gantt__bar.is-done { background: var(--panel-2); color: var(--ink-ghost); border-color: var(--line); }
+/* 关键路径红条：甘特图强调"时间风险" — danger；TopoView is-critical — accent 强调"结构关键"，两者刻意区分 */
 .gantt__bar.is-critical { background: var(--danger); border-color: transparent; color: #fff; }
 .gantt__bar.is-hovered { box-shadow: 0 0 0 2px var(--accent); z-index: 2; }
 .gantt__bar-txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.gantt__float { position: absolute; top: 16px; height: 12px; background: repeating-linear-gradient(135deg, var(--ink-faint) 0 3px, transparent 3px 6px); }
+/* 浮动时间（slack）：原来 3px 实线 + 3px 透明、用 --ink-faint，多条叠加后
+   整屏都是高对比斜纹，噪音压过任务条。改 1px 细纹/6px 周期 + 低透明 ghost。 */
+.gantt__float {
+  position: absolute; top: 16px; height: 12px; border-radius: 3px;
+  background: repeating-linear-gradient(135deg,
+    color-mix(in srgb, var(--ink-ghost) 32%, transparent) 0 1px,
+    transparent 1px 6px);
+}
 .gantt__empty { padding: 40px 0; text-align: center; color: var(--ink-faint); }
 
 /* ===== Doc Panel (markdown 文档浏览) ===== */
@@ -4363,8 +4388,20 @@ textarea.inp { resize: vertical; font-family: inherit; line-height: 1.5; }
 .update-banner__err { color: #f87171; }
 .update-banner__check { margin-left: 8px; }
 
-/* 设置面板 */
-.settings-view { max-width: 760px; }
+/* 设置面板：与评审会面板同宽（1512 屏上 71%），原 760px 只占半屏，
+   下方大片空白；错误串在这里有足够的横向空间，减少折行层数。 */
+.settings-view { max-width: 1080px; }
+/* 长错误信息：限高 + 滚动 + 任意处断词，避免英文长串撑破卡片 */
+.mio-card { min-width: 0; }
+.mio-status { overflow-wrap: anywhere; word-break: break-word; }
+/* 全宽错误条：长英文串在 1080px 面板里一到两行读完，不再挤窄卡 */
+.update-banner__err {
+  overflow-wrap: anywhere;
+  max-height: 64px; overflow-y: auto;
+  padding: 8px 12px; margin: 8px 0;
+  border: 1px solid color-mix(in srgb, var(--danger) 28%, transparent);
+  border-radius: var(--r-sm); background: var(--danger-soft);
+}
 .settings-actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 4px 0 8px; }
 .settings-notes {
   margin: 0 0 8px; padding: 12px 16px; max-height: 320px; overflow: auto;

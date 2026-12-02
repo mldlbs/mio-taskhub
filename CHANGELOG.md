@@ -4,6 +4,27 @@
 
 > 尚未发版的改动。
 
+### Fixed — 质量门审计 P1/P2 共 14 条（D06~D19）
+
+审计（19 条缺陷）中的 P0×3 与 D04/D05 已在上轮修复；本轮清掉剩余 14 条，每条都带最小复现测试。
+
+- **D06 表格标题子串碰撞**：`min_table_rows` 用 `tbl in title`，`## 非功能需求` 先命中 `功能需求` → 真表空着也过门，同时给作者错误定位。改为标题去序号/修饰后精确匹配，**所有**同名章节逐个校验（不再 `next()` 取首个）。
+- **D13 必需章节子串误命中**：`## 测试范围外事项` 满足必需章节「测试范围」。与 D06 共用 `_norm_title` / `_find_sections` 精确匹配。
+- **D10 D 编号一致性绕过**：章节改名「决策清单」、`**D-4**` 加粗、事项留空、requirement 无 D 表——四种自然写法都能绕过旧门。新增章节别名表（待拍板决策/决策清单/决策点/决策事项/决策）、单元格去 markdown 修饰、空事项计 error；requirement 文档存在却无 D 表而其他文档有 → error；requirement 文档完全不存在时仍放行（历史任务）。
+- **D11 D 门覆盖不足**：旧门只在 4 kind × review/approved/done 触发，`decision→accepted` 永不触发。改为所有非初始态都跑；`write_task_doc` 改写时级联重查，漂移发 `task_doc_decision_drift` 事件、响应回传 `decision_drift`（写入不阻断，状态推进强制拦）。
+- **D12 分数底线缺失**：5/8 有规格 kind 无 `MIN_SCORE`，22 条注释残留 → `score=0` 仍放行。新增 `min_score_for(kind)`，未单独设线的 kind 兜底 50 分，无规格 kind 不设门。
+- **D14 plan 别名小节空心**：`## 阶段总览\n阶段` + `## 测试范围\n测试` + `## 风险控制\n风险` → 0 error。plan 的 `section_any` 支持 `{'aliases': [...], 'min_chars': 8}`，别名命中后还要求最小实质内容（去空白/修饰/表格分隔线）。
+- **D15 代码块伪表格**：fenced code block 内的 `| 假数据 |` 被算作表格数据行。`_sections_of` 解析时把代码块内容以空行占位（支持带语言标记的开启行），行号不变。
+- **D16 接口明细标题不校验**：任意 `###` 标题都算一个接口，清单与明细一一对应无校验。新增 `### <Method> <Path>` 标题正则与接口清单表格双向集合比对；标题全非法时也报清单缺失。
+- **D17 断链只 warn + 绝对路径跳过**：断链升为 error；`/docs/a.md` 按 workspace 根解析后校验。
+- **D07 env 全关无痕**：`MIO_DOC_QUALITY_GATE=0` 绕过质量门时发 `task_doc_gate_disabled` 事件、响应带 `gate_bypassed.env_quality_gate_off`。
+- **D19 force 留痕弱**：force 绕过只塞一个裸布尔。新增 `task_doc_quality_forced` 事件（含 blockers/score/kind/from/to）与响应 `forced_blockers`，能回答「绕过了哪几条」。
+- **D08 pre-push 多重 fail-open**：task 分支由 runner 传 `strict=True`，网络失败/脚本异常 fail-closed（`MIO_DOC_GATE_ALLOW_NO_HUB=1` 才回退）；`tracked` 改为 `doc_statuses` 或**文档链 kind** 的 `doc_paths`（review/readme 等元数据文档不触发，避免 0712a33e 误伤）。
+- **D09 FR 存在性可被正文伪造**：`extract_frs_from_text` 用词边界（`XFR-99` / `FR-10abc` 不再误算）；需求侧只认「功能需求」表首列定义的 FR（`extract_frs_from_requirement`），正文「不实现 FR-99」不再算定义。
+- **D18 env 缩减必需 kind / force 批准无差别**：`MIO_DOC_GATE_KINDS` 只能扩展不能缩到默认集以下；批准状态记录 `quality_score` / `content_sha` / `forced`，pre-push 发现 force 批准即拦（`MIO_ALLOW_FORCED_DOC=1` 才显式放行）。
+
+- 测试：新增 `tests/test_quality_gate_p1p2.py` 15 例（审计原复现场景 + D07/D11/D19 端到端）；`test_doc_gate.py` +6 例；更新断链/别名/D 表相关旧断言。README 统计同步至 39,295 行 / 1910 用例（新测试文件尚未入索引，提交后需再 `--write`）。
+
 ### Fixed — 质量分语义标注 + FR↔TC 追溯纳入门控
 - **问题**：`score = 100 - 20*errors - 5*warns` 只衡量结构合规，对外却呈现为「质量 100 分」。实测把一份 254 行满分接口契约的所有表格数据单元格换成 `x`、正文叙述换成「略」，分数仍是 100——结构达标被误读成内容已验证。
 - **语义标注**：`check_content` 每条报告新增 `label`（`结构达标（内容未验证）` / `结构达标（有提示项）` / `结构未达标`）；`GET /doc/quality` 顶层新增 `score_semantics`，写清 `scope`（章节完整性/表格数据行/模板残留/占位词/明细子块/链接有效）与 `not_covered`（内容 correctness/论证充分性/指标合理性/示例真实性/逻辑一致性）；质量门 422 文案同步点明「只检查结构合规，不代表内容已验证」——前端 DocPanel 直接显示这条 message，无需改前端构建。

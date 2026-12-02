@@ -1,14 +1,13 @@
-# -*- coding: utf-8 -*-
 """FR-3：LLM 只给建议、绝不删点、失败降级（任务 a20f3f9f）。"""
 from mio_taskhub.review.llm import enhance, parse_enhancement
 
 
 def _pts():
     return [
-        dict(id='RP-a-01', claim='C-1 换算待校准', quote='原文一', anchor='§4',
-             risk_level='medium', why_it_matters='', suggested_action=''),
-        dict(id='RP-a-02', claim='回差缺失', quote='原文二', anchor='§5',
-             risk_level='low', why_it_matters='', suggested_action=''),
+        {'id': 'RP-a-01', 'claim': 'C-1 换算待校准', 'quote': '原文一', 'anchor': '§4',
+             'risk_level': 'medium', 'why_it_matters': '', 'suggested_action': ''},
+        {'id': 'RP-a-02', 'claim': '回差缺失', 'quote': '原文二', 'anchor': '§5',
+             'risk_level': 'low', 'why_it_matters': '', 'suggested_action': ''},
     ]
 
 
@@ -29,7 +28,7 @@ def test_enhancer_fills_suggestions_only():
     assert n == 2 and why is None
     assert out[0]['why_it_matters'] == '无换算会导致误告警'
     assert out[0]['risk_level'] == 'high'
-    assert out[0]['origin'] if 'origin' in out[0] else True  # 不新增 origin
+    assert out[0].get('origin', True)  # 不新增 origin
     assert out[1]['llm_cluster_suggestion'] == 'C9'
     # rule 聚类字段不被 LLM 覆盖
     assert out[1].get('cluster_id') is None

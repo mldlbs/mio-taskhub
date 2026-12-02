@@ -1,11 +1,9 @@
-# -*- coding: utf-8 -*-
 """研发评审会产品化重构：人话 brief / 不开会裁决 / 批注原话 / 写回决策章节。
 
 契约见 api/review_meetings.py §18.9。测试库由 conftest 隔离。
 """
 import json
 
-import pytest
 from fastapi.testclient import TestClient
 from sqlmodel import Session
 
@@ -66,8 +64,7 @@ def _mk_task(tmp_path):
                  doc_statuses={'spec': {'state': 'approved'}})
         s.add(t)
         s.commit()
-        tid = t.id
-    return tid
+        return t.id
 
 
 def _extract(tmp_path):

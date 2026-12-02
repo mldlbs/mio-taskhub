@@ -224,13 +224,25 @@ def test_check_content_missing_section_and_empty_table():
     assert any('缺少必需章节' in e or '未填写' in e for e in q3['errors'])
 
 
-def test_broken_link_warns():
+def test_broken_link_errors():
+    """D17：断链从 warn 升为 error（链接失效属结构缺陷，应阻断批准）。"""
     content = GOOD_SPEC + "\n参考 [架构](docs/architecture.md)\n"
     import pathlib
     import tempfile
     ws = pathlib.Path(tempfile.mkdtemp())
     q = check_content('spec', content, ws)
-    assert any('architecture' in w for w in q['warns'])
+    assert any('architecture' in e for e in q['errors'])
+    assert not any('architecture' in w for w in q['warns'])
+
+
+def test_abs_link_resolved_from_workspace_root(tmp_path):
+    """D17：绝对路径链接按 workspace 根解析，不再被静默跳过。"""
+    content = GOOD_SPEC + "\n参考 [架构](/docs/architecture.md)\n"
+    q = check_content('spec', content, tmp_path)
+    assert any('architecture' in e for e in q['errors'])
+    (tmp_path / 'docs').mkdir()
+    (tmp_path / 'docs' / 'architecture.md').write_text('# ok', encoding='utf-8')
+    assert not any('architecture' in e for e in check_content('spec', content, tmp_path)['errors'])
 
 
 def test_put_doc_returns_quality(tmp_path):
@@ -268,6 +280,10 @@ def test_status_gate_blocks_and_force(tmp_path):
 
 def test_status_gate_passes_quality_doc(tmp_path):
     tid, _ = _mk_with_doc(tmp_path, 'spec', GOOD_SPEC)
+    # D10：spec 的 D-1 必须在 requirement 有权威登记，否则不能推进。
+    client.put(f'/api/v1/tasks/{tid}/doc', params={'kind': 'requirement'},
+               json={'content': '# Req\n## 待拍板决策\n| 编号 | 待拍板事项 |\n|---|---|\n'
+                                '| D-1 | token 有效期 |\n'})
     assert client.post(f'/api/v1/tasks/{tid}/doc/spec/status',
                        json={'state': 'review'}).status_code == 200
     assert client.post(f'/api/v1/tasks/{tid}/doc/spec/status',
@@ -560,6 +576,9 @@ def test_set_doc_status_autofills_info(tmp_path):
     content = GOOD_SPEC.replace('| 最后更新 | 2026-09-23 |',
                                f'| 最后更新 | {INFO_DATETIME_PLACEHOLDER} |')
     tid, ws = _mk_with_doc(tmp_path, 'spec', content)
+    client.put(f'/api/v1/tasks/{tid}/doc', params={'kind': 'requirement'},
+               json={'content': '# Req\n## 待拍板决策\n| 编号 | 待拍板事项 |\n|---|---|\n'
+                                '| D-1 | token 有效期 |\n'})
     spec_file = ws / 'docs' / 'taskhub' / tid / 'spec.md'
 
     # 占位符本身是 error，但 set_doc_status 会先自动写入真实时间再校验 → 放行
@@ -637,7 +656,7 @@ def test_placeholder_regex_boundaries():
     """占位词只认整格/整句，不子串匹配：真实内容（含占位词字样）不误伤。"""
     from mio_taskhub.doc_quality import _placeholder_hits
 
-    hits = lambda lines: _placeholder_hits(lines)  # noqa: E731
+    hits = _placeholder_hits
     # 命中
     assert hits(['- TBD'])
     assert hits(['TODO: 待补充'])

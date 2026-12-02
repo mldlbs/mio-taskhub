@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """研发评审会：提取规则 + H5 去伪口径单元测试。
 
 证据来源：2026-11-26 对 csps-app-fxyj/srm-web-fcs/docs/taskhub
@@ -7,16 +6,27 @@
 import pytest
 
 from mio_taskhub.review.extract import (
-    document_version, task8_of, data_rows, list_items, is_meta_row,
-    is_bare_short_heading, norm, extract_review_points,
+    data_rows,
+    document_version,
+    extract_review_points,
+    is_bare_short_heading,
+    is_meta_row,
+    list_items,
+    norm,
+    task8_of,
 )
 from mio_taskhub.review.h5 import (
-    GUARD, find_hit, in_scope, safe_pattern, replay, FINAL_WEAK,
+    FINAL_WEAK,
+    GUARD,
+    find_hit,
+    in_scope,
+    replay,
+    safe_pattern,
 )
 
 
 def _pt(claim='', quote='', anchor=''):
-    return dict(claim=claim, quote=quote, anchor=anchor)
+    return {'claim': claim, 'quote': quote, 'anchor': anchor}
 
 
 class TestParsing:
@@ -142,8 +152,8 @@ class TestH5Matching:
             def __call__(self, content, task8):
                 return [_pt(claim='G-3 回差 + 最短持续 τ',
                             anchor='2.1 目标', quote='')], {}
-        sample = dict(name='N1', scope=None, content='## 占位\n\n- x\n',
-                      golden=[('τ倍数', [r'τ'])])
+        sample = {'name': 'N1', 'scope': None, 'content': '## 占位\n\n- x\n',
+                      'golden': [('τ倍数', [r'τ'])]}
         r = replay([sample], FakeExtract(), weak={('N1', 'τ倍数')})
         assert r['rows'][0]['final'] == 0
         assert r['rows'][0]['weak'] == 1

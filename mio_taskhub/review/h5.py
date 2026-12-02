@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """H5 pilot 盲回放：真问题命中判定器（正式模块）。
 
 由 E:/tmp/review-meeting-docs/h5_strict.py + h5_strict_final.py 转正。
@@ -38,7 +37,7 @@ def safe_pattern(pat: str) -> str:
     return NUMERIC.get(pat, pat)
 
 
-def in_scope(point: dict, scope: str = None) -> bool:
+def in_scope(point: dict, scope: str | None = None) -> bool:
     """归属约束：命中点须落在指定章节/任务卡内。scope 为空则全文。"""
     if not scope:
         return True
@@ -76,7 +75,8 @@ def replay(samples, extract_fn, weak=None):
         if s.get('content') is not None:
             content = s['content']
         else:
-            content = open(s['src'], encoding='utf-8', errors='replace').read()
+            with open(s['src'], encoding='utf-8', errors='replace') as fh:
+                content = fh.read()
         pts, _ = extract_fn(content, '00000000')
         hits, weak_hits = [], []
         for label, pats in s['golden']:
@@ -92,11 +92,11 @@ def replay(samples, extract_fn, weak=None):
         g = len(s['golden'])
         total_g += g
         total_final += n
-        rows.append(dict(name=s['name'], golden=g, strict=n + len(weak_hits),
-                         weak=len(weak_hits), final=n,
-                         rate=100 * n // g, hits=hits))
-    return dict(rows=rows, golden_total=total_g, final_total=total_final,
-                rate=100 * total_final // total_g if total_g else 0)
+        rows.append({'name': s['name'], 'golden': g, 'strict': n + len(weak_hits),
+                         'weak': len(weak_hits), 'final': n,
+                         'rate': 100 * n // g, 'hits': hits})
+    return {'rows': rows, 'golden_total': total_g, 'final_total': total_final,
+                'rate': 100 * total_final // total_g if total_g else 0}
 
 
 # 2026-11-26 审计确认的三个弱命中（仅用于复现最终口径；调用方可覆盖）

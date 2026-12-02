@@ -15,6 +15,7 @@ noqa 注释（C901,PLR0912 等）和 eslint-disable 注释（complexity 等）�
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import re
 import sys
@@ -25,10 +26,8 @@ from pathlib import Path
 # 以 UnicodeEncodeError 退出（2026-11-23 main CI run 45099075735 实证）。
 # GitHub Actions 日志按 UTF-8 采集，这里显式重配；不可重配的流保持原样。
 for _stream in (sys.stdout, sys.stderr):
-    try:
+    with contextlib.suppress(AttributeError, ValueError):
         _stream.reconfigure(encoding="utf-8", errors="replace")
-    except (AttributeError, ValueError):
-        pass
 
 ROOT = Path(__file__).resolve().parent.parent
 BASELINE = Path(__file__).resolve().parent / "complexity_budget.json"

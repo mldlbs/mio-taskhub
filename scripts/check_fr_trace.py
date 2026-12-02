@@ -14,7 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from doc_gate_common import (
     block,
     collect_diff_frs,
-    extract_frs_from_text,
+    extract_frs_from_requirement,
     get_doc_content,
     warn_allow,
 )
@@ -50,7 +50,9 @@ def check_fr_trace(task_id, local_sha, remote_sha, requirement_content=None):
     else:
         content = requirement_content
 
-    doc_frs = extract_frs_from_text(content)
+    # D09：只认需求文档里「定义」的 FR（功能需求表首列），正文提及（含
+    # 「明确不实现 FR-99」）不再让伪造编号蒙混过关。
+    doc_frs = extract_frs_from_requirement(content)
     missing = sorted(frs - doc_frs)
     if missing:
         return block(
