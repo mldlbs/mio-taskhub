@@ -5411,3 +5411,313 @@ html[data-contrast="high"] .ambient::after { display: none; }
   font-weight: 600;
   letter-spacing: -0.01em;
 }
+
+/* ============================================================
+   MissionBar — 4px 栅格 / 可读性最终覆盖层
+   本文件前面散落着 181 / 253 / 1498 / 3573 / 4133 / 5294 行附近的
+   .mission / .queue-capsule / .filter-clear 定义，故统一在文件尾部
+   收口，避免逐个改旧规则时漏掉某一条覆盖。
+   注：CROPS / AGENTS / TASK BUS 导航由父级 layout（App / Rail）渲染，
+   不在 MissionBar.jsx 内；本层只保证品牌区自身不换行、不抢导航宽度。
+   ============================================================ */
+:root {
+  --mission-control-h: 36px;
+  --mission-gap: 8px;
+  --mission-group-gap: 16px;
+}
+
+.mission {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: var(--mission-group-gap);
+  min-height: 56px;
+  padding: 12px 16px;
+}
+.mission__brand { flex: 0 0 auto; min-width: 0; }
+.mission__name,
+.mission__sub { white-space: nowrap; }
+
+.mission__filters {
+  display: flex;
+  align-items: center;
+  flex: 0 1 auto;
+  gap: var(--mission-gap);
+  min-width: 0;
+}
+.mission__select {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 4px;
+}
+.mission__select-field {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  width: 136px;
+  height: var(--mission-control-h);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--panel);
+  transition: border-color 0.18s, background 0.18s;
+}
+.mission__select-field:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.mission__select .fsel {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  max-width: none;
+  padding: 0 26px 0 12px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--mission-muted);
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 34px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.mission__select .fsel option {
+  color: var(--ink);
+  background: var(--panel-2);
+}
+.mission__select-caret {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--mission-muted);
+  font-size: 10px;
+  pointer-events: none;
+}
+.mission__select.is-active .mission__select-field {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  background: var(--accent-soft);
+}
+.mission__select.is-active .fsel {
+  color: var(--ink);
+  font-weight: 600;
+}
+.mission__select.is-active .mission__select-caret { color: var(--accent); }
+
+.filter-clear {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--panel-2);
+  color: var(--mission-muted);
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+}
+.filter-clear:hover { color: var(--danger); border-color: var(--danger); }
+
+/* 计数 pill：数字等宽加粗 + 小灰标签，整体 nowrap 不折行 */
+.mission__filters .mission__count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  gap: 6px;
+  height: var(--mission-control-h);
+  min-height: var(--mission-control-h);
+  padding: 0 12px;
+  border-radius: var(--r-pill);
+  white-space: nowrap;
+}
+.mission__filters .mission__count.is-on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.mission__count-flag { color: var(--mission-muted); font-size: 11px; }
+.mission__count-num {
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.mission__count-label {
+  color: var(--mission-muted);
+  font-family: var(--font-body);
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.mission__right {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: var(--mission-group-gap);
+  margin-left: auto;
+  min-width: 0;
+}
+.clock {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: var(--mission-gap);
+  height: var(--mission-control-h);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.clock .ws-tag { gap: var(--mission-gap); }
+.clock__time-wrap { display: inline-flex; align-items: center; }
+.clock__time { color: var(--ink-dim); }
+.clock__icon { display: none; color: var(--mission-muted); }
+.clock__total {
+  padding-left: var(--mission-gap);
+  border-left: 1px solid var(--line);
+  color: var(--mission-muted);
+}
+
+.queue-capsule { position: relative; flex: 0 0 auto; }
+.queue-capsule__pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--mission-gap);
+  height: var(--mission-control-h);
+  min-height: var(--mission-control-h);
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-pill);
+  background: var(--panel);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.queue-capsule__pill.has-alert {
+  border-color: color-mix(in srgb, var(--danger) 60%, transparent);
+}
+.queue-capsule__icon { color: var(--accent); font-size: 13px; line-height: 1; }
+.queue-capsule__caption { color: var(--ink-dim); font-size: 11px; }
+.queue-capsule__metric { display: inline-flex; align-items: baseline; gap: 4px; }
+.queue-capsule__num {
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.queue-capsule__label { color: var(--mission-muted); font-size: 11px; }
+/* 告警角标固定深红底：var(--danger) 在高对比档被提到 #ff9090，白字仅约 2:1；
+   #991b1b 在 dark / light / 高对比三档下均为同一底色，白字约 7:1（≥4.5:1）。 */
+.queue-capsule__alert {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: var(--r-pill);
+  background: #991b1b;
+  color: var(--accent-ink);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
+.queue-capsule__alert .queue-capsule__num { color: var(--accent-ink); }
+.queue-capsule__chev { color: var(--mission-muted); font-size: 10px; }
+.queue-capsule__pop {
+  width: min(320px, calc(100vw - 32px));
+  max-height: min(420px, 60vh);
+}
+
+.sync {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: var(--mission-gap);
+  height: var(--mission-control-h);
+}
+.sync__txt {
+  color: var(--mission-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.sync__btn {
+  width: var(--mission-control-h);
+  height: var(--mission-control-h);
+  border-radius: var(--r-sm);
+}
+.sync__btn:disabled { opacity: 0.5; cursor: progress; }
+.sync__btn[aria-busy="true"]:disabled { color: var(--accent); }
+
+.mission__right > .mission__create {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  flex-shrink: 0;
+  gap: 0;
+  min-width: 112px;
+  height: var(--mission-control-h);
+  min-height: var(--mission-control-h);
+  padding: 0 16px;
+  border-radius: var(--r-pill);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+@media (max-width: 1279px) {
+  .clock__time { display: none; }
+  .clock__icon { display: block; }
+}
+@media (max-width: 1023px) {
+  .mission { gap: var(--mission-gap); padding: 8px 12px; }
+  .mission__filters { gap: 4px; }
+  .mission__select-field { width: 112px; }
+  .mission__select .fsel { padding-left: 8px; padding-right: 22px; font-size: 11px; }
+  .mission__select-caret { right: 6px; }
+  .mission__right { gap: var(--mission-gap); }
+  .clock__total { display: none; }
+  .mission__filters .mission__count { width: var(--mission-control-h); padding: 0; }
+  .mission__count-flag,
+  .mission__count-label { display: none; }
+  .queue-capsule__pill { gap: 6px; padding: 0 8px; }
+}
+@media (max-width: 767px) {
+  .mission { flex-wrap: wrap; }
+  .mission__brand { order: 1; }
+  .mission__filters {
+    order: 2;
+    flex: 1 1 100%;
+    overflow-x: auto;
+    padding-bottom: 2px;
+    scrollbar-width: none;
+  }
+  .mission__filters::-webkit-scrollbar { display: none; }
+  .mission__right {
+    order: 3;
+    flex: 1 1 100%;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+  }
+}
+@media (max-width: 480px) {
+  .clock,
+  .sync__txt,
+  .queue-capsule__caption,
+  .queue-capsule__label { display: none; }
+  .mission__create { min-width: 96px; padding: 0 12px; }
+}

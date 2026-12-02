@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback, useRef, useMemo } from 'react'
-import { useOverlayStack } from '../lib/overlayStack'
+import { useOverlayStack } from '../lib/overlay-stack'
 
 const VIEWS = [
   { id: 'workflow', label: '工作流', icon: '⬡' },

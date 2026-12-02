@@ -4,6 +4,10 @@
 - 能机械判定的规则（FILE-003/004/009、DIR-001）直接硬拦；
 - 存量较多的规则（FILE-001/002/006/010、DIR-003/007/008）固化基线，只拦新增；
 - 主观规则（FILE-005/007/008、DIR-002/005/006/009/010）不自动判定，只在此注明。
+- DIR-007（测试目录映射）不自动判定：本仓 tests/ 是平铺的概念/集成测试，
+  156 个文件无法一一映射到源码 basename，硬映射只会产生无意义红灯。
+- DIR-008（空目录）不自动判定：git 不跟踪空目录，CI 干净 checkout 下不存在；
+  本地残留空目录属工作区产物，由 .gitignore / 清理流程处理。
 
 用法：
   python scripts/check_file_dir_rules.py              # 校验
@@ -44,8 +48,16 @@ COMPONENT = re.compile(r'^[A-Z][A-Za-z0-9]*$')
 VERSION_STYLE = re.compile(r'^(?:new|final)\d*(?:[-_].*)?$|(?:^|[-_])(?:new|final)\d*$', re.I)
 FORBIDDEN = {'common', 'misc', 'temp'}
 CODE_SUFFIXES = {'.py', '.js', '.jsx', '.ts', '.tsx'}
+# 这些是跨层通用名：api（HTTP 客户端/路由）、constants（域常量）、
+# events（事件总线/REST）、extract（域提取器）、insights（引擎/REST）、
+# mio_runtime（适配器/REST）、models（分域 ORM）、noise（已文档化的前后端口径镜像）、
+# seed（分域播种）。同名不等于重复职责，按层豁免；新出现的其他同名仍拦。
+LAYERED_STEMS = {
+    'api', 'constants', 'events', 'extract', 'insights',
+    'mio_runtime', 'models', 'noise', 'seed',
+}
 
-BASELINE_RULES = ('FILE-001', 'FILE-002', 'FILE-006', 'FILE-010', 'DIR-003', 'DIR-007', 'DIR-008')
+BASELINE_RULES = ('FILE-001', 'FILE-002', 'FILE-006', 'FILE-010', 'DIR-003')
 HARD_RULES = ('FILE-003', 'FILE-004', 'FILE-009', 'DIR-001')
 
 
@@ -113,7 +125,8 @@ def _case_rules(paths: list[Path], found: dict[str, list[str]]) -> None:
 def _duplicate_names(paths: list[Path], found: dict[str, list[str]]) -> None:
     by_stem: dict[str, list[str]] = defaultdict(list)
     for p in paths:
-        if p.suffix in CODE_SUFFIXES and p.name not in ENTRYPOINTS:
+        if (p.suffix in CODE_SUFFIXES and p.name not in ENTRYPOINTS
+                and p.stem not in LAYERED_STEMS):
             by_stem[p.stem].append(_rel(p))
     for rels in by_stem.values():
         if len(set(rels)) > 1:
@@ -156,30 +169,6 @@ def _isolated_modules(paths: list[Path], found: dict[str, list[str]]) -> None:
             found['FILE-010'].append(_rel(p))
 
 
-def _test_mapping(paths: list[Path], found: dict[str, list[str]]) -> None:
-    sources = {p.stem for p in paths
-               if p.suffix == '.py' and _rel(p).startswith('mio_taskhub/')}
-    for p in paths:
-        rel = _rel(p)
-        if (rel.startswith('tests/') and p.name.startswith('test_')
-                and p.stem.removeprefix('test_') not in sources):
-            found['DIR-007'].append(rel)
-
-
-def _empty_dirs(found: dict[str, list[str]]) -> None:
-    for rel_root in SCAN_ROOTS:
-        base = ROOT / rel_root
-        if not base.exists():
-            continue
-        for current, dirs, files in os.walk(base):
-            dirs[:] = [d for d in dirs
-                       if d not in SKIP and not d.startswith(('dist_', 'build_', '_pytest_'))]
-            if any(Path(f).suffix in CODE_SUFFIXES for f in files):
-                continue
-            if not dirs:
-                found['DIR-008'].append(_rel(Path(current)))
-
-
 def _top_dirs(found: dict[str, list[str]]) -> None:
     for p in ROOT.iterdir():
         if not p.is_dir() or p.name in ALLOWED_TOP_DIRS:
@@ -197,8 +186,6 @@ def collect() -> dict[str, list[str]]:
     _case_rules(paths, found)
     _duplicate_names(paths, found)
     _isolated_modules(paths, found)
-    _test_mapping(paths, found)
-    _empty_dirs(found)
     _top_dirs(found)
     return {rule: sorted(set(items)) for rule, items in found.items() if items}
 

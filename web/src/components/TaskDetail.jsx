@@ -3,7 +3,7 @@ import { STATE_META, STAGE_META, prio, fmtDur, fmtDate, compositeLabel, parseUtc
 import { api } from '../api'
 import DependencyGraph from './DependencyGraph'
 import WorkstreamPanel from './WorkstreamPanel'
-import { useOverlayStack } from '../lib/overlayStack'
+import { useOverlayStack } from '../lib/overlay-stack'
 import ReviewMeetingPanel from './ReviewMeetingPanel'
 
 const tone = (s) => STATE_META[s]?.tone || 'dim'

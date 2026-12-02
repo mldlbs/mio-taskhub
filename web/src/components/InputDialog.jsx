@@ -3,8 +3,8 @@
  * 与 ConfirmDialog 共用浮层栈：Esc 只由栈顶响应。
  */
 import { useEffect, useRef, useState } from 'react'
-import { subscribePrompt } from '../promptInput'
-import { useOverlayStack } from '../lib/overlayStack'
+import { subscribePrompt } from '../prompt-input'
+import { useOverlayStack } from '../lib/overlay-stack'
 
 export default function InputDialog() {
   const [req, setReq] = useState(null)

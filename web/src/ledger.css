@@ -37,6 +37,8 @@
   --ink-faint: #8a8f9b;
   --ink-ghost: #5b6472;        /* 最弱：弱行标签 / 时间戳 / 装饰性文字 */
   --text: #f2f3f5;
+  /* MissionBar 次级文字：dark 档 --ink-faint 已够读，light 档另降到 --ink-ghost */
+  --mission-muted: var(--ink-faint);
 
   /* --- primary：交互主色（violet）--- */
   --accent: #6f68f7;
@@ -112,6 +114,7 @@ html[data-theme="light"] {
      任务卡弱行 / 泳道空态 / 时间戳在 light 档重新可读（R2 V5）。dark 档不动。 */
   --ink-ghost: #6b7280;
   --text: #15171c;
+  --mission-muted: var(--ink-ghost);
 
   --accent: #5b54f0;
   --accent-hover: #4640d6;
@@ -166,6 +169,7 @@ html[data-contrast="high"] {
   --ink-dim: #d5dce5;
   --ink-faint: #b4bfcd;
   --ink-ghost: #8e99a8;
+  --mission-muted: var(--ink-dim);
   --accent: #8c86ff;
   --accent-soft: rgba(140, 134, 255, 0.20);
   --accent-glow: rgba(140, 134, 255, 0.50);

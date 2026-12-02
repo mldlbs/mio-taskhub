@@ -5,7 +5,7 @@
  * 且会阻塞整个渲染线程。
  *
  * 用法：
- *   import { promptInput } from './promptInput'
+ *   import { promptInput } from './prompt-input'
  *   const text = await promptInput('写下结论：', { title: '关闭讨论', defaultValue: '…' })
  *   if (text === null) return   // 用户取消
  *

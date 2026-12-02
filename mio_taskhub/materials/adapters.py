@@ -18,7 +18,7 @@ from sqlalchemy import func
 from sqlmodel import Session, select
 
 from mio_taskhub import mio_runtime
-from mio_taskhub.materials.common import canonical_json
+from mio_taskhub.materials.fingerprint_utils import canonical_json
 from mio_taskhub.materials.pipeline import RawRecord
 from mio_taskhub.models import Discussion, HistoryEvent, Run, RunState, Task
 from mio_taskhub.utils import parse_utc

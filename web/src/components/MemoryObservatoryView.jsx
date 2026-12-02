@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { authFetch } from '../auth'
-import { buildAdjacency, nodeEdges } from '../lib/observatoryAdjacency'
+import { buildAdjacency, nodeEdges } from '../lib/observatory-adjacency'
 
 /**
  * Rail「记忆观测」（FR-7）：只读观测 · Mio 为唯一数据源。

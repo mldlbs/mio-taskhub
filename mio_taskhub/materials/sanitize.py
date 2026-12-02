@@ -11,7 +11,7 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
-from mio_taskhub.materials.common import canonical_json, sha256_text
+from mio_taskhub.materials.fingerprint_utils import canonical_json, sha256_text
 
 SANITIZER_VERSION = 1
 # 规则代码版本：改动规则时必须同步 bump SANITIZER_VERSION

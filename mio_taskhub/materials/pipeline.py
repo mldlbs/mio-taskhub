@@ -19,15 +19,15 @@ from sqlalchemy.exc import OperationalError
 from sqlmodel import Session, select
 
 from mio_taskhub.db import engine
-from mio_taskhub.materials.common import (
-    canonical_json,
-    content_fingerprint,
-    draft_fingerprint,
-)
 from mio_taskhub.materials.constants import BATCH_MAX_ROWS, REBUILD_LOCK_SECONDS
 from mio_taskhub.materials.extract import (
     has_citable_signal,
     is_generic_failure,
+)
+from mio_taskhub.materials.fingerprint_utils import (
+    canonical_json,
+    content_fingerprint,
+    draft_fingerprint,
 )
 from mio_taskhub.materials.models import (
     Material,

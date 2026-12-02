@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import { api } from '../api'
-import { useOverlayStack } from '../lib/overlayStack'
+import { useOverlayStack } from '../lib/overlay-stack'
 
 const KIND_LABEL = {
   section_gap: '章节缺口', fr_contract: 'FR 契约', api_contract: 'API 契约',

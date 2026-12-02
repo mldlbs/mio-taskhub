@@ -6,9 +6,9 @@
  *
  * 本组件负责：
  *  1. 展示「当前阶段 → 目标阶段」的上下文，说清这个阶段为什么必须提供产出物；
- *  2. 预填该阶段已有产出物（stageDocs.currentArtifact）；
+ *  2. 预填该阶段已有产出物（stage-docs.js::currentArtifact）；
  *  3. 行内校验与**浮层内**错误显示（不再由 App 层 ErrorBar 代劳，避免被遮罩盖住）；
- *  4. Esc 取消（走 overlayStack，只由栈顶响应）；打开即聚焦输入框。
+ *  4. Esc 取消（走 overlay-stack，只由栈顶响应）；打开即聚焦输入框。
  *
  * 2026-11-04 改版（用户反馈「不能让我去翻文件目录」）：
  *  5. done 阶段给「直接写结论 / 填文档路径」二选一——没有文档的任务不再被迫手填路径；
@@ -16,10 +16,10 @@
  *     点一下自动填入；无候选时给出明确原因（未设置工作区 / 工作区无同类文档）。
  */
 import { useEffect, useRef, useState } from 'react'
-import { useOverlayStack } from '../lib/overlayStack'
+import { useOverlayStack } from '../lib/overlay-stack'
 import { STAGE_META } from '../constants'
 import { api } from '../api'
-import { REVIEW_PRESETS } from '../stageDocs'
+import { REVIEW_PRESETS } from '../stage-docs'
 
 // eslint-disable-next-line complexity
 export default function StageAdvanceDialog({ task, nextStage, spec, onCancel, onConfirm, busy, error }) {

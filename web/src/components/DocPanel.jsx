@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef, useCallback, useMemo } from 'react'
 import { api } from '../api'
-import { docStateLabel, docStateTone, stateOfDoc, stateOfStatus, lifecycleTrack } from '../docLifecycle'
+import { docStateLabel, docStateTone, stateOfDoc, stateOfStatus, lifecycleTrack } from '../doc-lifecycle'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
 // 只按需注册文档里真实出现的语言，避免把 highlight.js 全量 190+ 语言（≈950KB）打进包里。
@@ -17,7 +17,7 @@ import typescript from 'highlight.js/lib/languages/typescript'
 import xml from 'highlight.js/lib/languages/xml'
 import yaml from 'highlight.js/lib/languages/yaml'
 import 'highlight.js/styles/github-dark.css'
-import { useOverlayStack } from '../lib/overlayStack'
+import { useOverlayStack } from '../lib/overlay-stack'
 
 ;[['bash', bash], ['css', css], ['javascript', javascript], ['json', json], ['markdown', markdown],
   ['python', python], ['sql', sql], ['typescript', typescript], ['xml', xml], ['yaml', yaml]]

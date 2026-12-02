@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { subscribeConfirm } from '../confirm'
-import { useOverlayStack } from '../lib/overlayStack'
+import { useOverlayStack } from '../lib/overlay-stack'
 
 /** 通用确认弹窗（.overlay + .modal--sm，与 ListView 取消确认同款样式）。
  *  由 App 挂载一次；调用方走 confirm()（见 src/confirm.js）。

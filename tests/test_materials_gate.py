@@ -14,8 +14,8 @@ import pytest
 from sqlalchemy import create_engine
 
 from mio_taskhub.materials.bootstrap import init_materials_db
-from mio_taskhub.materials.common import content_fingerprint
 from mio_taskhub.materials.constants import TTL_DAYS
+from mio_taskhub.materials.fingerprint_utils import content_fingerprint
 from scripts.materials_gate import gate, run_gate
 
 ROOT = Path(__file__).resolve().parents[1]

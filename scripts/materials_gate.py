@@ -25,11 +25,11 @@ if str(ROOT) not in sys.path:
 
 from sqlalchemy import create_engine
 
-from mio_taskhub.materials.common import content_fingerprint
 from mio_taskhub.materials.constants import (
     LLM_SOURCE_MARKERS,
     TTL_DAYS,
 )
+from mio_taskhub.materials.fingerprint_utils import content_fingerprint
 from mio_taskhub.materials.pipeline import draft_reject_reason
 from mio_taskhub.materials.quality import Draft
 from scripts.materials_audit import run_audit

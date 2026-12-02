@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense } from 'react'
 import { api } from './api'
 import { authFetch, wsUrl } from './auth'
-import { artifactOf, artifactBody, currentArtifact } from './stageDocs'
+import { artifactOf, artifactBody, currentArtifact } from './stage-docs'
 import { isNoiseTask } from './noise'
 import { STATE_META, STAGE_META } from './constants'
 import StageAdvanceDialog from './components/StageAdvanceDialog'
@@ -326,7 +326,7 @@ function AppMain() {
   /**
    * 取消任务（R2 C-1）：三个入口（看板 ×、详情、列表行内）共用，**唯一**确认点在这里。
    * 之前看板/详情零确认直接执行、列表页另有一套自建弹窗且显示裸 ID，
-   * 三处文案与焦点策略不一致。现在统一走 promise 式 confirm()（已接 overlayStack，
+   * 三处文案与焦点策略不一致。现在统一走 promise 式 confirm()（已接 overlay-stack，
    * 自动成为栈顶，Esc 只关它，默认焦点在「取消」键上）。
    * 返回值：true = 已取消，false = 用户放弃 / 失败 —— 调用方据此决定是否关面板。
    */
@@ -418,7 +418,7 @@ function AppMain() {
     const next = targetStage || { brainstorming:'design', design:'planning', planning:'ready',
                    ready:'implementing', implementing:'review', review:'done' }[task.stage]
     if (!next || next === task.stage) return
-    // 产出物要求查表（stageDocs.js，与后端一致）；无要求的阶段直接推进，不再弹空输入框
+    // 产出物要求查表（stage-docs.js，与后端一致）；无要求的阶段直接推进，不再弹空输入框
     const spec = artifactOf(next)
     if (!spec) {
       // 以前这条分支静默返回：点了/拖了没有任何反馈，用户无法判断是否成功（R2 C-4 补 toast）
