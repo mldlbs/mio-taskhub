@@ -240,10 +240,12 @@ def test_put_doc_returns_quality(tmp_path):
                    json={'content': GOOD_SPEC})
     assert r.status_code == 200, r.text
     assert r.json()['quality']['score'] == 100
+    # 2026-12-02 起 plan 也有质量规格：空心内容必须拿低分（不再返回 None）。
     r2 = client.put(f'/api/v1/tasks/{tid}/doc', params={'kind': 'plan'},
                     json={'content': '# plan', 'overwrite': False})
     assert r2.status_code == 200, r2.text
-    assert r2.json()['quality'] is None  # plan 有生命周期但无质量规格
+    assert r2.json()['quality'] is not None
+    assert r2.json()['quality']['errors'], 'plan 空心文档应被质量门标记'
 
 
 def test_status_gate_blocks_and_force(tmp_path):

@@ -4,6 +4,12 @@
 
 > 尚未发版的改动。
 
+### Added — plan 文档质量规格（此前零校验）
+- **问题**：`QUALITY_SPEC` 只有 requirement/architecture/spec/data-model/api/test/runbook，`plan` 不在其中 → `check_content('plan')` 返回 `None`，零校验；而 pre-push 要求 plan approved。结果：写一行「# plan」就能批准，计划里没有验收标准、没有风险回退也照样过门。
+- **修复**：新增 `QUALITY_SPEC['plan']`，强制三件事——任务拆解（批次/阶段/步骤，别名兼容历史命名）、验收/验证（怎么证明做完）、风险/回退（出错怎么办）；`check_content` 新增 `section_any`（别名组任一命中即可）；补 `SECTION_HINTS['plan']` 写作指引；`MIN_SCORE` 不为 plan 设线（非高规格三件套）。
+- **实测**：`28f8fceb/plan.md`（只有步骤+改动+风险，无验收）被新规格拦下——正是此前漏过的「空话式计划」；review-meeting/d1a14902/materials 等写了验收的历史 plan 全部通过。
+- 测试 `tests/test_plan_quality.py` 11 例（别名命中/缺一拦截/空心拦截/真实文档兼容/状态门端到端）；同步更新旧断言「plan 无质量规格」。
+
 ### Fixed — 版本号单一事实源未贯穿（发版漏抬四处）
 - **现象**：`version.py` 已是 0.9.0（远端 tag `v0.9.0` 指向 `217159a`），但 `pyproject.toml` / `otel.py` 仍是 0.6.1、CHANGELOG 无 `## v0.9.0`、README 显示 v0.6.1，`test_version_consistency` 4 条红。
 - **根因**：发版提交只由 `packaging/build.ps1 -Version` 覆写 `version.py`，其余四处靠人工同步，无人校验。

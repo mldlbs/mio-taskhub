@@ -16,6 +16,7 @@ import re
 
 # kind -> 质量规格；未列入的 kind 无质量校验（quality=None）
 #   sections: 必需 H2 章节标题（子串匹配，忽略编号）——缺失记 error（阻断状态推进）
+#   section_any: [[别名1, 别名2, ...], ...]——每组任一标题命中即可（容忍命名差异）
 #   recommended: 建议 H2 章节标题——缺失记 warn（不阻断，但计入评分）
 #   min_table_rows: {章节标题子串: 最少数据行数}
 #   detail_rule: 明细单元完整性（如「接口契约的每个接口」必须写全子块）
@@ -66,6 +67,23 @@ QUALITY_SPEC = {
     },
     'runbook': {
         'sections': ['文档信息', '环境与依赖', '部署步骤', '回滚'],
+        'min_table_rows': {'文档信息': 2},
+    },
+    # 计划（2026-12-02）：此前无规格 → check_content 返回 None、零校验，
+    # 而 pre-push 又要求 plan approved，导致「写一行也能过」。计划必须回答三件事：
+    # 做什么（批次/步骤）、怎么验（验收/测试）、什么时候算完（DoD/交付）。
+    # 章节命名历史上极不统一（实施步骤/批次 A/阶段总览/步骤…），故用 section_any 容忍别名。
+    'plan': {
+        'sections': ['文档信息'],
+        'section_any': [
+            # 任务拆解：至少有一个批次/阶段/步骤章节
+            ['实施步骤', '实施计划', '批次', '阶段', '步骤', '任务拆解', '各阶段任务', '里程碑'],
+            # 验收：怎么证明做完了
+            ['验收', '验证', '测试', '证据映射', '用例清单', 'DoD', '完成定义'],
+            # 风险与回退：出问题怎么办（plan 的执行性关键）
+            ['风险', '回退', '回滚', '应对', '缓解', '缓冲'],
+        ],
+        'recommended': ['改动清单', '涉及文件清单', '完成定义', '交付清单', '变更记录'],
         'min_table_rows': {'文档信息': 2},
     },
 }
@@ -152,6 +170,13 @@ SECTION_HINTS = {
         '部署步骤': '从构建到上线的可执行命令序列，每步可复制粘贴执行',
         '回滚': '回滚触发条件 + 步骤；没有回滚方案的部署不算完成',
         '配置项': '表格列：配置名/默认值/说明',
+    },
+    'plan': {
+        '实施步骤': '按批次/阶段拆解，每批写清：做什么、改哪些文件、产出什么、本批不做什么；编号与里程碑对齐',
+        '验收': '写清怎么证明做完了：验证命令/端到端场景/通过标准，并能映射回 spec 的 TC-n',
+        '风险': '风险 + 触发条件 + 缓冲/回退方案；「出错怎么办」缺位就不算可执行计划',
+        '完成定义': 'DoD：全部 FR 实现、质量门通过、全量测试绿、打包/部署验证完成',
+        '改动清单': '表格列：文件/模块 + 改动内容 + 所属批次，避免漏改和范围蔓延',
     },
 }
 
@@ -274,6 +299,16 @@ def check_content(kind: str, content, ws_dir=None) -> dict:  # noqa: C901, PLR09
         body = _section_body(next(b for t, b in sections if req in t))
         if '<!--' in body:
             errors.append(f'必需章节「{hit}」未填写（残留模板指引注释 <!-- -->）')
+
+    # 1b) 语义必需组：任一别名命中即可（plan 等命名不统一的 kind）
+    for aliases in spec.get('section_any', []):
+        label = '/'.join(aliases[:2])
+        hit = next(((t, b) for t, b in sections if any(a in t for a in aliases)), None)
+        if hit is None:
+            errors.append(f'缺少必需内容「{label}」：需有章节涵盖其中任一标题'
+                          f'（{("、".join(aliases))}）')
+        elif '<!--' in _section_body(hit[1]):
+            errors.append(f'必需章节「{hit[0]}」未填写（残留模板指引注释 <!-- -->）')
 
     # 1a) 「文档信息」的『最后更新』不得留占位符（推进状态时系统会自动写入真实日期时间）
     info_hit = next(((t, b) for t, b in sections if INFO_TITLE in t), None)
