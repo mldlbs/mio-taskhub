@@ -17,12 +17,18 @@ from __future__ import annotations
 
 import argparse
 import ast
+import contextlib
 import json
 import os
 import re
 import sys
 from collections import defaultdict
 from pathlib import Path
+
+# CI（Windows cp1252）打印中文摘要会 UnicodeEncodeError，和 gen_readme_stats.py 同款处理。
+for _stream in (sys.stdout, sys.stderr):
+    with contextlib.suppress(Exception):
+        _stream.reconfigure(encoding="utf-8")
 
 ROOT = Path(__file__).resolve().parent.parent
 BASELINE = ROOT / 'scripts' / 'file_dir_baseline.json'
