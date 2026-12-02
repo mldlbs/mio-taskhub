@@ -254,15 +254,16 @@ def cmd_probe(args: argparse.Namespace) -> int:
                           params={"agent": f"probe-{args.arm}"},
                           json={"success": True, "result": "probe", "run_id": rid})
         out["unread_submit"] = sub.status_code
-        # 探针 2：棘轮回退（tests/test_ratchet.py 模式：GOOD→review 建基线 → WEAK→approved 拦截）
+        # 探针 2：棘轮回退（GOOD→review 建基线 → WEAK 改写自动回退 draft → 重推 review 拦截）
+        # 2026-12-02 P0#1：改写已 review 文档会回退状态，不能再直跳 approved。
         tid2 = _mk_task(client, title=f"probe-ratchet-{args.arm}")
         _write_doc(client, tid2, "spec", QUALIFIED_SPEC)
         st1 = client.post(f"/api/v1/tasks/{tid2}/doc/spec/status",
                           json={"state": "review"})
         ok_first = st1.status_code == 200
-        _write_doc(client, tid2, "spec", BAD_SPEC)  # 降级到 95 分
+        _write_doc(client, tid2, "spec", BAD_SPEC)  # 降级到 95 分，状态自动回退 draft
         st2 = client.post(f"/api/v1/tasks/{tid2}/doc/spec/status",
-                          json={"state": "approved"})
+                          json={"state": "review"})
         out["ratchet_rollback"] = st2.status_code
         out["first_review_ok"] = ok_first
         # 记录 st1 状态码便于诊断

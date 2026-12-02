@@ -423,11 +423,15 @@ def test_doc_status_without_admin_header_403(anon_client, tmp_path, monkeypatch)
 
 
 def test_doc_status_with_admin_header_200(tmp_path, monkeypatch):
-    """带管理面确认头 → 合法转移可达 200。"""
+    """带管理面确认头 → 合法转移可达 200。
+
+    本例只测 admin header 放行；最小 decision 文档过不了 P0#2 的质量规格，
+    用 force 跳过质量门，避免把两个关注点混在一起。
+    """
     monkeypatch.delenv("MIO_TASKHUB_ADMIN_TOKEN", raising=False)
     tid = _mk_doc_task(tmp_path)
     r = client.post(f"/api/v1/tasks/{tid}/doc/decision/status",
-                    headers=ADMIN, json={"state": "accepted"})
+                    headers=ADMIN, json={"state": "accepted", "force": True})
     assert r.status_code == 200, r.text
     assert r.json()["status"]["state"] == "accepted"
 

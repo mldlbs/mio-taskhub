@@ -299,9 +299,16 @@ def test_quality_report_endpoint_and_traceability(tmp_path):
 
 
 def test_traceability_helper():
-    t = traceability('FR-1 FR-2 FR-3', '用例引用 FR-1 和 FR-2')
+    # 覆盖面只认「用例清单」表格；正文提到 FR-3 不算覆盖（否则门控可随口放行）。
+    test_doc = ('# Test\n## 用例清单\n| 用例 | 需求 |\n|---|---|\n'
+                '| TC-1 | FR-1 |\n| TC-2 | FR-2 |\n'
+                '\nFR-3 也应该补用例（正文提及不算覆盖）\n')
+    t = traceability('FR-1 FR-2 FR-3', test_doc)
     assert t['fr_total'] == 3 and t['fr_covered'] == 2
     assert t['fr_uncovered'] == ['FR-3']
+    # FR-1 不能被 FR-10 子串误判为已覆盖
+    t2 = traceability('FR-1', '# T\n## 用例清单\n| 用例 | 需求 |\n|---|---|\n| TC-1 | FR-10 |\n')
+    assert t2['fr_uncovered'] == ['FR-1']
 
 
 # ── 接口契约「事无巨细」规格（用户要求：必须足够详细记录每个细节）───────────────
@@ -567,3 +574,145 @@ def test_set_doc_status_autofills_info(tmp_path):
     r2 = client.post(f'/api/v1/tasks/{tid}/doc/spec/status', json={'state': 'approved'})
     assert r2.status_code == 200, r2.text
     assert '| 文档版本 | v0.2 |' in spec_file.read_text(encoding='utf-8')
+
+
+# ── P0#3：占位文本拦截（2026-12-02）─────────────────────────────────────
+# 复发场景：章节齐全、表格有行、无模板注释，但正文全是 TBD/TODO/待补充——
+# 旧质量门给满分并放行。占位词按「整格/整句」精确匹配，元数据列（状态/决策人
+# 等）的「待定」是合法值，不算占位。
+
+PLACEHOLDER_REQ = """# Req
+## 文档信息
+| 项 | 值 |
+|---|---|
+| 文档版本 | v0.1 |
+| 最后更新 | 2026-09-23 |
+| 状态 | draft |
+| 负责人 | 张三 |
+| 适用范围 | 登录模块 |
+## 背景与问题
+TBD
+## 目标与非目标
+TODO: 待补充
+## 功能需求
+| 编号 | 需求描述 | 优先级 |
+|---|---|---|
+| FR-1 | 待补充 | P0 |
+## 非功能需求
+待确认
+## 待拍板决策
+| 编号 | 待拍板事项 | 决策人 | 状态 |
+|---|---|---|---|
+| D-1 | 待定 | 张三 | 待定 |
+## 风险假设
+| 编号 | 假设 / 风险 | 状态 |
+|---|---|---|
+| R-1 | 见附件 | 待确认 |
+"""
+
+
+def test_placeholder_text_is_blocked():
+    """满篇占位词（正文行 + 表格内容列）→ 每条记 error，todo_left 计入，分数归零。"""
+    q = check_content('requirement', PLACEHOLDER_REQ)
+    hits = [e for e in q['errors'] if '占位词' in e]
+    # 背景 TBD / 目标 TODO:待补充 / 功能需求内容列「待补充」/ 非功能「待确认」/
+    # 决策事项「待定」/ 风险假设「见附件」——6 处。
+    # 决策表「状态」列「待定」是元数据列合法值，不计入。
+    assert len(hits) == 6, (len(hits), q['errors'])
+    assert q['score'] == 0
+    assert q['todo_left'] == 6
+    assert all('修法：' in e for e in hits), '占位词 error 必须带可执行的修法提示'
+
+
+def test_placeholder_meta_columns_not_flagged():
+    """决策表/风险表的元数据列（状态/决策人）写「待定」不误伤，真实文档 0 命中。"""
+    q = check_content('spec', GOOD_SPEC)
+    assert q['errors'] == [], q['errors']
+    assert q['todo_left'] == 0
+    # GOOD_SPEC 的 D-1 状态列是「待定」——上面断言已覆盖，这里只显式确认不误报。
+    assert not any('占位词' in e for e in q['errors'])
+
+
+def test_placeholder_regex_boundaries():
+    """占位词只认整格/整句，不子串匹配：真实内容（含占位词字样）不误伤。"""
+    from mio_taskhub.doc_quality import _placeholder_hits
+
+    hits = lambda lines: _placeholder_hits(lines)  # noqa: E731
+    # 命中
+    assert hits(['- TBD'])
+    assert hits(['TODO: 待补充'])
+    assert hits(['1. 待填写'])
+    assert hits(['待确认'])
+    assert hits(['| 项 | 值 |', '|---|---|', '| 说明 | 待补充 |'])  # 表格内容列
+    # 不命中（真实内容含占位词字样 / 合法值）
+    assert not hits(['TODO 列表的设计'])
+    assert not hits(['待定稿'])
+    assert not hits(['v0.1'])
+    assert not hits(['2h / 8h'])
+    assert not hits(['未验证'])
+    assert not hits(['P0'])
+    assert not hits(['张三'])
+    # 表格元数据列（状态）写「待定」不命中
+    assert not hits(['| 状态 | 结论 |', '|---|---|', '| 待定 | 待定 |'])
+    # 表格「键列」（项/字段）写「待确认」是合法条目名，不是占位
+    assert not hits(['| 项 | 值 |', '|---|---|', '| 待确认 | 换算关系未定版 |'])
+    # 但「待拍板事项」是内容列，写「待定」仍要命中（精确匹配键列，不能子串误放）
+    assert hits(['| 编号 | 待拍板事项 |', '|---|---|', '| D-1 | 待定 |'])
+
+
+def test_placeholder_and_date_placeholder_both_caught():
+    """日期占位符（YYYY-MM-DD）与占位词是两套独立检查，共存时都要报。"""
+    from mio_taskhub.doc_chain import INFO_DATETIME_PLACEHOLDER
+
+    bad = PLACEHOLDER_REQ.replace(
+        '| 最后更新 | 2026-09-23 |',
+        f'| 最后更新 | {INFO_DATETIME_PLACEHOLDER} |')
+    q = check_content('requirement', bad)
+    assert any('最后更新' in e and '占位' in e for e in q['errors']), q['errors']
+    assert any('占位词' in e for e in q['errors']), q['errors']
+
+
+def test_placeholder_in_section_any_is_blocked():
+    """plan 的 section_any 章节（实施步骤/验收/风险）全写 TBD 也要拦。"""
+    plan = """# Plan
+## 文档信息
+| 项 | 值 |
+|---|---|
+| 文档版本 | v0.1 |
+| 最后更新 | 2026-09-23 |
+| 状态 | draft |
+| 负责人 | 张三 |
+| 适用范围 | 登录模块 |
+## 1. 实施步骤
+TBD
+## 2. 验收
+TODO
+## 3. 风险
+待补充
+"""
+    q = check_content('plan', plan)
+    hits = [e for e in q['errors'] if '占位词' in e]
+    assert len(hits) == 3, (len(hits), q['errors'])
+
+
+def test_placeholder_blocks_status_advance(tmp_path):
+    """端到端：满篇占位的 requirement 推进 review 被 422，修好后放行。"""
+    tid, _ = _mk_with_doc(tmp_path, 'requirement', PLACEHOLDER_REQ)
+    # requirement 生命周期是 draft → approved（无 review 态）
+    r = client.post(f'/api/v1/tasks/{tid}/doc/requirement/status', json={'state': 'approved'})
+    assert r.status_code == 422, r.text
+    assert 'quality gate' in str(r.json()['detail'])
+
+    # 修好占位词后放行
+    fixed = PLACEHOLDER_REQ.replace('TBD', '登录态超时需重新认证') \
+                           .replace('TODO: 待补充', '支持账号密码与扫码登录') \
+                           .replace('| FR-1 | 待补充 | P0 |', '| FR-1 | 支持登录 | P0 |') \
+                           .replace('\n待确认\n', '\n密码至少 8 位\n') \
+                           .replace('| D-1 | 待定 | 张三 | 待定 |', '| D-1 | 有效期 | 张三 | 待定 |') \
+                           .replace('| R-1 | 见附件 | 待确认 |', '| R-1 | 库兼容 | 待确认 |')
+    assert check_content('requirement', fixed)['errors'] == []
+    r2 = client.put(f'/api/v1/tasks/{tid}/doc', params={'kind': 'requirement'},
+                    json={'content': fixed, 'overwrite': True})
+    assert r2.status_code == 200, r2.text
+    r3 = client.post(f'/api/v1/tasks/{tid}/doc/requirement/status', json={'state': 'approved'})
+    assert r3.status_code == 200, r3.text

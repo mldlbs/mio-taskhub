@@ -89,16 +89,19 @@ def test_api_ratchet_blocks_regression_and_force(tmp_path):
     assert any(x['kind'] == 'spec' and x['metric'] == 'score' and x['value'] == 100
                for x in b['baselines'])
 
-    # 换成更差的文档（0 error / 1 warn / 95 分）→ 再走合法前向 review→approved → 棘轮拦截
+    # 换成更差的文档（0 error / 1 warn / 95 分）→ P0#1 起改写已 review 文档自动回退 draft
     assert _put(tid, 'spec', WEAK_SPEC).status_code == 200
-    r = client.post(f'/api/v1/tasks/{tid}/doc/spec/status', json={'state': 'approved'})
+    st = client.get(f'/api/v1/tasks/{tid}/doc/statuses').json()['statuses']['spec']
+    assert st['state'] == 'draft'
+    # 重新推进 review → 棘轮拦截（95 < 基线 100）
+    r = client.post(f'/api/v1/tasks/{tid}/doc/spec/status', json={'state': 'review'})
     assert r.status_code == 422, r.text
     assert any(x['metric'] == 'score' and x['baseline'] == 100
                for x in r.json()['detail']['ratchet'])
 
     # force 可绕过并留痕
     r2 = client.post(f'/api/v1/tasks/{tid}/doc/spec/status',
-                     json={'state': 'approved', 'force': True})
+                     json={'state': 'review', 'force': True})
     assert r2.status_code == 200, r2.text
 
 
@@ -125,7 +128,7 @@ def test_api_ratchet_disabled_by_env(tmp_path, monkeypatch):
     assert client.post(f'/api/v1/tasks/{tid}/doc/spec/status',
                        json={'state': 'review'}).status_code == 200
     assert _put(tid, 'spec', WEAK_SPEC).status_code == 200
-    # 关闭后不建基线、不拦截
+    # 改写回退到 draft；棘轮关闭后重新推进 review 不拦截（也不建基线）
     assert client.post(f'/api/v1/tasks/{tid}/doc/spec/status',
-                       json={'state': 'approved'}).status_code == 200
+                       json={'state': 'review'}).status_code == 200
     assert client.get(f'/api/v1/tasks/{tid}/ratchet').json()['baselines'] == []

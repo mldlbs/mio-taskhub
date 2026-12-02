@@ -4,6 +4,21 @@
 
 > 尚未发版的改动。
 
+### Fixed — 质量分语义标注 + FR↔TC 追溯纳入门控
+- **问题**：`score = 100 - 20*errors - 5*warns` 只衡量结构合规，对外却呈现为「质量 100 分」。实测把一份 254 行满分接口契约的所有表格数据单元格换成 `x`、正文叙述换成「略」，分数仍是 100——结构达标被误读成内容已验证。
+- **语义标注**：`check_content` 每条报告新增 `label`（`结构达标（内容未验证）` / `结构达标（有提示项）` / `结构未达标`）；`GET /doc/quality` 顶层新增 `score_semantics`，写清 `scope`（章节完整性/表格数据行/模板残留/占位词/明细子块/链接有效）与 `not_covered`（内容 correctness/论证充分性/指标合理性/示例真实性/逻辑一致性）；质量门 422 文案同步点明「只检查结构合规，不代表内容已验证」——前端 DocPanel 直接显示这条 message，无需改前端构建。
+- **FR↔TC 门**：此前 `traceability()` 只在报告层呈现，需求声明了 FR 却没用例也能把 test 推到 passed/failed。现接入 `set_doc_status`：test 推进受控状态时，requirement 声明的 FR 必须被用例矩阵覆盖，否则 422（`force` / `MIO_DOC_QUALITY_GATE=0` 可绕过留痕，与主观质量门同策略）；响应与事件带上追溯摘要。
+- **追溯判定修正**：原用 `fr not in test_text` 子串判断，「覆盖 FR-10」被误算成「覆盖 FR-1」；改为编号集合比对，且覆盖面**只认「用例清单」章节的表格数据行**——正文顺带写「FR-2 也应覆盖」不再算真有 TC-n。
+- 测试：新增 `tests/test_quality_semantics_and_trace_gate.py` 12 例；更新 `test_traceability_helper`。
+
+### Fixed — 质量门 P0 三项（占位文档满分 / 生命周期零校验 / 已批准文档静默覆写）
+- **P0#3 占位文本拦截**：章节齐全、表格有行、无模板注释，但正文全是 `TBD` / `TODO: 待补充` / `待补充` 这类「结构完整、内容空心」的文档，旧质量门给 100 分放行。新增 `_placeholder_hits()` 按**整格/整句**精确匹配（不做子串，避免误伤「TODO 列表的设计」「待定稿」）；表格元数据列（状态/决策人/优先级）的「待定」是合法值不误伤；`section_any` 章节（plan 的实施步骤/验收/风险）同步覆盖；`todo_left` 计入占位词。
+  - 附带修复：占位词正则与日期占位符正则曾同名 `_PLACEHOLDER_RE`，后者覆盖前者，导致「最后更新仍是 `YYYY-MM-DD`」检查静默失效；拆为 `_DATE_PLACEHOLDER_RE` / `_PLACEHOLDER_WORD_RE`。
+- **P0#2 质量规格覆盖与门控状态派生**：`decision` / `milestone` / `incident` 有生命周期却无 `QUALITY_SPEC`（`check_content` 返回 `None`，零校验）；`GATED_TARGETS` 手写 `('review','approved','done')`，漏掉 `accepted` / `superseded` / `passed` / `failed` / `released` / `resolved` / `closed`，这些状态推进完全绕开质量门。补三类规格（用 `section_any` 容忍自由命名——它们不在 7 件套模板里）；门控目标改为从 `DOC_LIFECYCLE` 派生所有非初始态，新增 kind/状态自动覆盖。生命周期测试改用 `force`，保持「只测转移合法性」的原意。
+- **P0#1 已批准文档覆写保护**：`PUT /doc` 对 `approved` / `accepted` / `released` 等状态照写不误，状态却仍停在「已批准」——DB 说批准过，文件内容已是另一份。改写已流转文档时自动回退到初始态，发 `task_doc_rewrite` 事件（含前后 sha256 与状态迁移），响应带 `state_reset`；内容指纹相同（幂等 PUT）不回退，不额外要求 admin（避免挡住 agent 正常修订）。`scaffold overwrite=true` 同步覆盖。
+- **兼容修复**：占位词检测误伤表格「键列」（`| 项 | 值 |` 表里键名写「待确认」是合法条目名）——新增 `_PLACEHOLDER_KEY_COLS` **精确匹配**白名单（子串匹配会把「待拍板事项」也误放）。ratchet / security / experiment harness 三处测试按「改写即回退」的新语义适配：改写文档后重新推进 review，而不是从 draft 直跳 approved。
+- 测试：新增 `tests/test_quality_coverage.py`、`tests/test_doc_rewrite_guard.py`；`test_doc_quality.py` 补 6 例占位词；受影响套件 162 例全绿；全量 2167 passed（update/value_discovery 的 37 条为沙箱批量删除保护假红，单独跑 59 例全绿）；README 统计同步至 39,064 行 / 1880 用例。
+
 ### Added — plan 文档质量规格（此前零校验）
 - **问题**：`QUALITY_SPEC` 只有 requirement/architecture/spec/data-model/api/test/runbook，`plan` 不在其中 → `check_content('plan')` 返回 `None`，零校验；而 pre-push 要求 plan approved。结果：写一行「# plan」就能批准，计划里没有验收标准、没有风险回退也照样过门。
 - **修复**：新增 `QUALITY_SPEC['plan']`，强制三件事——任务拆解（批次/阶段/步骤，别名兼容历史命名）、验收/验证（怎么证明做完）、风险/回退（出错怎么办）；`check_content` 新增 `section_any`（别名组任一命中即可）；补 `SECTION_HINTS['plan']` 写作指引；`MIN_SCORE` 不为 plan 设线（非高规格三件套）。

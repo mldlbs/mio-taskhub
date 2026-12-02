@@ -486,14 +486,19 @@ def write_task_doc(task_id: str, body: dict, kind: str = Query(...),  # noqa: C9
     if existed and mode == 'overwrite' and payload.get('overwrite') is False:
         raise HTTPException(409, f'file already exists: {rel_norm}')
 
+    # P0#1：改写前读回原文，用于「已批准文档被改写」的指纹对比与状态回退留痕。
+    before_text = None
+    if existed:
+        try:
+            before_text = target.read_text(encoding='utf-8', errors='replace')
+        except OSError as e:
+            raise HTTPException(500, f'read failed: {e}')
+
     final = content
     if mode == 'append' and existed:
         if _is_binary(target):
             raise HTTPException(422, f'cannot append to a binary file: {rel_norm}')
-        try:
-            prev = target.read_text(encoding='utf-8', errors='replace')
-        except OSError as e:
-            raise HTTPException(500, f'read failed: {e}')
+        prev = before_text
         # 原文不以换行结尾时补一个，避免与追加内容粘在一行
         sep = '' if (not prev or prev.endswith('\n')) else '\n'
         final = prev + sep + content
@@ -507,6 +512,9 @@ def write_task_doc(task_id: str, body: dict, kind: str = Query(...),  # noqa: C9
     except OSError as e:
         raise HTTPException(500, f'write failed: {e}')
 
+    # P0#1：已批准/已流转文档改写后状态自动回退，避免「内容变了仍是 approved」。
+    state_reset = _reset_status_on_rewrite(t, kind, before_text, final, rel_norm)
+
     t.doc_paths = merge_doc_paths(t.doc_paths, {kind: rel_norm})
     sync_legacy_fields(t, kind, doc_path_of(t, kind))
     _auto_init_doc_status(t, kind)
@@ -515,10 +523,18 @@ def write_task_doc(task_id: str, body: dict, kind: str = Query(...),  # noqa: C9
     emit_event(db, type='task_doc_written', entity='task', entity_id=t.id,
                payload={'kind': kind, 'path': rel_norm, 'created': not existed,
                         'size': size, 'mode': mode})
+    if state_reset:
+        emit_event(db, type='task_doc_rewrite', entity='task', entity_id=t.id,
+                   payload={'kind': kind, 'path': rel_norm,
+                            'from_state': state_reset['from'],
+                            'to_state': state_reset['to'],
+                            'before_sha256': state_reset['before_sha256'],
+                            'after_sha256': state_reset['after_sha256']})
     db.commit()
     return {'kind': kind, 'path': rel_norm, 'created': not existed,
             'mode': mode, 'size': size,
             'status': (getattr(t, 'doc_statuses', None) or {}).get(kind),
+            'state_reset': state_reset,
             'quality': _quality_for(t, kind)}
 
 
@@ -554,7 +570,7 @@ def scaffold_doc_chain(task_id: str, body: dict | None = None, db: Session = Dep
     if err:
         raise HTTPException(400, err)
 
-    created, skipped = [], []
+    created, skipped, state_resets = [], [], []
     for kind in kinds:  # 按链路顺序生成，保证上下游链接路径稳定
         rel = chain_path_of(kind, dict(t.doc_paths or {}), task_id=t.id)
         target, rel_norm, rerr = _resolve_within_workspace(base, rel)
@@ -563,12 +579,22 @@ def scaffold_doc_chain(task_id: str, body: dict | None = None, db: Session = Dep
         if target.is_file() and not overwrite:
             skipped.append({'kind': kind, 'path': rel_norm, 'reason': 'exists'})
             continue
+        # P0#1：overwrite=true 重置已批准文档时同样要回退状态并留痕。
+        before_text = None
+        if target.is_file():
+            try:
+                before_text = target.read_text(encoding='utf-8', errors='replace')
+            except OSError:
+                before_text = None
         content = render_chain(kind, dict(t.doc_paths or {}), task_id=t.id)
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(content, encoding='utf-8')
         except OSError as e:
             raise HTTPException(500, f'write failed ({kind}): {e}')
+        reset = _reset_status_on_rewrite(t, kind, before_text, content, rel_norm)
+        if reset:
+            state_resets.append({'kind': kind, **reset})
         t.doc_paths = merge_doc_paths(t.doc_paths, {kind: rel_norm})
         sync_legacy_fields(t, kind, doc_path_of(t, kind))
         created.append({'kind': kind, 'path': rel_norm})
@@ -580,8 +606,15 @@ def scaffold_doc_chain(task_id: str, body: dict | None = None, db: Session = Dep
         emit_event(db, type='task_doc_scaffolded', entity='task', entity_id=t.id,
                    payload={'created': [c['kind'] for c in created],
                             'skipped': [s['kind'] for s in skipped]})
+        for sr in state_resets:
+            emit_event(db, type='task_doc_rewrite', entity='task', entity_id=t.id,
+                       payload={'kind': sr['kind'], 'path': sr['path'],
+                                'from_state': sr['from'], 'to_state': sr['to'],
+                                'before_sha256': sr['before_sha256'],
+                                'after_sha256': sr['after_sha256']})
     db.commit()
     return {'chain': list(DOC_CHAIN), 'created': created, 'skipped': skipped,
+            'state_resets': state_resets,
             'doc_paths': dict(t.doc_paths or {})}
 
 
@@ -595,6 +628,43 @@ def _auto_init_doc_status(t: Task, kind: str):
     if kind not in statuses:
         statuses[kind] = {'state': init, 'at': datetime.now(timezone.utc).isoformat(), 'note': 'auto'}
         t.doc_statuses = statuses
+
+
+def _reset_status_on_rewrite(t: Task, kind: str, before_text, after_text,
+                             rel_norm: str):
+    """已流转（非初始态）文档被改写时把状态打回初始态（P0#1，2026-12-02）。
+
+    缺陷：approved / accepted / released 等状态的文档，过去任何人都能直接 PUT
+    覆写正文，状态却仍停在「已批准」——DB 说批准过，文件内容已是另一份，审计口径
+    分叉。这里自动回退到初始态，逼调用方重新走质量门与审批链；不额外要求 admin，
+    以免挡住 agent 正常修订文档。
+
+    内容指纹相同视为幂等写入（重复 PUT 不该把状态打回），不回退。
+    返回 {'from','to','before_sha256','after_sha256','path'} 或 None。
+    """
+    from hashlib import sha256
+
+    from mio_taskhub.doc_lifecycle import INITIAL_STATE
+
+    init = INITIAL_STATE.get(kind)
+    if init is None or before_text is None:
+        return None
+    statuses = dict(getattr(t, 'doc_statuses', None) or {})
+    cur = (statuses.get(kind) or {}).get('state')
+    if not cur or cur == init:
+        return None
+    before_sha = sha256(before_text.encode('utf-8', errors='replace')).hexdigest()
+    after_sha = sha256(after_text.encode('utf-8', errors='replace')).hexdigest()
+    if before_sha == after_sha:
+        return None
+    statuses[kind] = {
+        'state': init,
+        'at': datetime.now(timezone.utc).isoformat(),
+        'note': f'正文改写自动回退（原状态 {cur}）',
+    }
+    t.doc_statuses = statuses
+    return {'from': cur, 'to': init, 'before_sha256': before_sha,
+            'after_sha256': after_sha, 'path': rel_norm}
 
 
 def _doc_target(t: Task, kind: str):
@@ -628,6 +698,17 @@ def _quality_for(t: Task, kind: str):
     return check_content(kind,
                          target.read_text(encoding='utf-8', errors='replace') if target.is_file() else None,
                          base)
+
+
+def _doc_content_of(t: Task, kind: str):
+    """读某 kind 的文档正文；未登记 / 文件不存在 / 读失败都返回 None。"""
+    _, target = _doc_target(t, kind)
+    if target is None or not target.is_file():
+        return None
+    with contextlib.suppress(OSError):
+        return target.read_text(encoding='utf-8', errors='replace')
+    return None
+
 
 @router.post('/{task_id}/doc/{kind}/status', dependencies=[Depends(require_admin)])
 def set_doc_status(task_id: str, kind: str, body: dict, db: Session = Depends(get_session)):  # noqa: C901
@@ -709,9 +790,11 @@ def set_doc_status(task_id: str, kind: str, body: dict, db: Session = Depends(ge
             if blockers:
                 _restore_info()
                 raise HTTPException(422, detail={
-                    'message': f"quality gate: {kind} has {len(blockers)} blocking issue(s). "
+                    'message': f"quality gate: {kind} 结构未达标（{len(blockers)} 个阻断项）。"
+                               "当前评分只检查结构合规（章节 / 表格行 / 模板残留 / 占位词），"
+                               "不代表内容已验证。"
                                f"你要做的是：GET /api/v1/tasks/{task_id}/doc/quality?kind={kind} "
-                               f"看问题清单，用 taskhub_write_document 修复（该 kind 质量分需≥{floor}）；"
+                               f"看问题清单，用 taskhub_write_document 修复（该 kind 结构分需≥{floor}）；"
                                "确要跳过带 force=true（会留痕）",
                     'quality': quality})
 
@@ -761,6 +844,27 @@ def set_doc_status(task_id: str, kind: str, body: dict, db: Session = Depends(ge
                         '此项为事实冲突，force=true 也不放行',
             })
 
+    # FR↔TC 追溯门（2026-12-02）：此前只在 GET /doc/quality 报告层呈现，
+    # requirement 写了 FR 却没用例也能把 test 推到 passed/failed。现在纳入门控。
+    # 策略与质量门一致：force 可绕过并留痕；MIO_DOC_QUALITY_GATE=0 一并旁路。
+    # 只在 test 文档的受控状态检查——requirement 阶段 test 通常还没写，不能提前拦。
+    trace_check = None
+    if kind == 'test' and state in GATED_TARGETS and not _qgate_off and not forced:
+        from mio_taskhub.doc_quality import traceability
+        trace_check = traceability(_doc_content_of(t, 'requirement'),
+                                   _doc_content_of(t, 'test'))
+        if trace_check['fr_total'] and trace_check['fr_uncovered']:
+            _restore_info()
+            missing = trace_check['fr_uncovered']
+            raise HTTPException(422, detail={
+                'message': f"FR↔TC 追溯门：requirement 声明 {trace_check['fr_total']} 个 FR，"
+                           f"用例矩阵漏了 {len(missing)} 个（{', '.join(missing)}）。"
+                           "单份文档结构达标不代表需求被测到",
+                'traceability': trace_check,
+                'hint': '在 test 文档的「用例清单」表格补上覆盖这些 FR 的 TC-n；'
+                        '确要跳过带 force=true（会留痕）',
+            })
+
     from datetime import datetime as _dt
     from datetime import timezone as _tz
     statuses[kind] = {'state': state, 'at': _dt.now(_tz.utc).isoformat(),
@@ -799,7 +903,8 @@ def set_doc_status(task_id: str, kind: str, body: dict, db: Session = Depends(ge
 
     return {'kind': kind, 'status': statuses[kind], 'doc_paths': dict(t.doc_paths or {}),
             'quality': quality, 'review_extract': review_extract,
-            'decision_consistency': decision_check}
+            'decision_consistency': decision_check,
+            'traceability': trace_check}
 
 
 @router.get('/{task_id}/ratchet')
@@ -863,7 +968,7 @@ def doc_quality_report(task_id: str, db: Session = Depends(get_session)):
 
     仅覆盖有质量规格的 kind（doc_quality.QUALITY_SPEC，即文档链 7 件套）。
     """
-    from mio_taskhub.doc_quality import QUALITY_SPEC, check_content, quality_of_file, traceability
+    from mio_taskhub.doc_quality import QUALITY_SPEC, SCORE_SCOPE, check_content, quality_of_file, traceability
     t = db.get(Task, task_id)
     if not t:
         raise HTTPException(404, 'task not found')
@@ -904,6 +1009,13 @@ def doc_quality_report(task_id: str, db: Session = Depends(get_session)):
     return {'docs': docs,
             'traceability': tra,
             'decision_consistency': decision_consistency,
+            # 100 分只说明结构达标，不代表内容已验证——把这个边界放到报告顶层，
+            # 调用方（前端 / MCP / 人）不用自己去猜分数意味着什么。
+            'score_semantics': {
+                'meaning': '结构达标度，不是内容质量评分；100 分 = 结构达标（内容未验证）',
+                'scope': list(SCORE_SCOPE),
+                'not_covered': ['内容正确性', '论证充分性', '指标合理性', '示例真实性', '前后逻辑一致性'],
+            },
             'summary': {'scored_docs': len(scored),
                         'avg_score': round(sum(scored) / len(scored)) if scored else None,
                         'total_errors': sum(len(d.get('errors') or []) for d in docs.values()

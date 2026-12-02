@@ -86,17 +86,61 @@ QUALITY_SPEC = {
         'recommended': ['改动清单', '涉及文件清单', '完成定义', '交付清单', '变更记录'],
         'min_table_rows': {'文档信息': 2},
     },
+    # P0#2（2026-12-02）：以下三类有生命周期，但此前没有质量规格 →
+    # check_content 返回 None，推进 accepted/released/resolved 等状态零校验。
+    # 它们都不在 7 件套模板里（doc_chain 只生成 requirement/architecture/spec/
+    # data-model/api/test/runbook），所以命名自由，用 section_any 容忍别名。
+    'decision': {          # ADR：为什么这么决定
+        'sections': [],
+        'section_any': [
+            ['背景', '问题', '上下文', 'context'],
+            ['备选方案', '候选方案', '可选方案', '方案对比', '证伪依据', 'alternatives'],
+            ['决策', '裁定', '结论', '决定', 'decision'],
+            ['后果', '影响', '代价', '后续', 'consequences'],
+        ],
+        'recommended': ['文档信息', '决策依据', '重新启用条件', '变更记录'],
+    },
+    'milestone': {         # Release：发布了什么
+        'sections': ['文档信息', '发布内容', '发布范围'],
+        'section_any': [
+            ['验收', '验证', '测试', '检查'],
+            ['回滚', '回退', '应急', '降级'],
+        ],
+        'recommended': ['变更记录', '影响方', '发布时间'],
+        'min_table_rows': {'文档信息': 2, '发布内容': 1},
+    },
+    'incident': {          # Incident：出了什么问题
+        'sections': ['文档信息', '事件经过', '影响范围', '根因', '改进措施'],
+        'recommended': ['时间线', '检测与响应', '教训', '变更记录'],
+        'min_table_rows': {'文档信息': 2, '影响范围': 1, '改进措施': 1},
+    },
 }
 
-# 状态机推进到这些目标状态时做质量门控（errors=0 才放行）
-GATED_TARGETS = ('review', 'approved', 'done')
+# 状态机推进到这些目标状态时做质量门控（errors=0 才放行）。
+# 2026-12-02 P0#2：此前手写 ('review','approved','done')，漏掉了 decision 的
+# accepted/superseded、test 的 passed/failed、milestone 的 released、incident 的
+# resolved/closed——这些状态推进完全绕开质量门（有生命周期却零校验）。
+# 改为从 DOC_LIFECYCLE 派生「所有非初始态」：新增 kind/状态时自动覆盖，
+# 不用再回头改这份清单。延迟 import 避免与 doc_chain / ratchet 形成循环依赖。
+def _derive_gated_targets():
+    from mio_taskhub.doc_lifecycle import DOC_LIFECYCLE, INITIAL_STATE
+    return tuple(sorted({
+        state
+        for kind, lc in DOC_LIFECYCLE.items()
+        for state in lc['states']
+        if state != INITIAL_STATE.get(kind)
+    }))
+
+
+GATED_TARGETS = _derive_gated_targets()
 
 # 「文档信息」元信息节（模板由 doc_chain.render_chain 统一注入；见 doc_chain.info_block）
 INFO_TITLE = '文档信息'
 INFO_DATETIME_PLACEHOLDER = 'YYYY-MM-DD HH:MM'
 INFO_DATE_PLACEHOLDER = INFO_DATETIME_PLACEHOLDER   # 兼容旧引用
-# 占位判定：同时命中新格式（含时间）与旧格式（仅日期），避免历史文档漏检
-_PLACEHOLDER_RE = re.compile(r'YYYY-MM-DD(?:[ T]HH:MM)?')
+# 日期占位符判定：同时命中新格式（含时间）与旧格式（仅日期），避免历史文档漏检。
+# 注意与下方 _PLACEHOLDER_WORD_RE（占位词）区分——曾因同名被后者覆盖，导致此检查静默失效。
+_DATE_PLACEHOLDER_RE = re.compile(r'YYYY-MM-DD(?:[ T]HH:MM)?')
 
 # 高规格文档的最低质量分：即使 errors=0，分数低于此线也不得推进（force 可绕过）。
 # 依据：需求/设计/契约是全链里规格最严的三份，「0 error 但一堆章节缺失」不应算达标
@@ -178,13 +222,48 @@ SECTION_HINTS = {
         '完成定义': 'DoD：全部 FR 实现、质量门通过、全量测试绿、打包/部署验证完成',
         '改动清单': '表格列：文件/模块 + 改动内容 + 所属批次，避免漏改和范围蔓延',
     },
+    'decision': {
+        '背景': '写清当时要解决什么、有哪些事实约束；用真实数据而非架构合理性代替需求验证',
+        '备选方案': '至少列两个候选方案及各自代价；只有一个方案就写清「为什么不选另一个」',
+        '决策': '明确选了什么、谁拍板、何时生效；结论要能被逐字引用',
+        '后果': '写清采纳后的正面/负面后果与后续动作（含何时重新评估）',
+    },
+    'milestone': {
+        '发布内容': '表格逐行列出本次发布的 FR / 改动 / 对应文档，能与 requirement 对上',
+        '发布范围': '写清包含什么、明确不含什么，防止被当成全量清单',
+        '验收': '发布后的验证步骤与通过标准；谁验、什么时候验',
+        '回滚': '回滚触发条件 + 可执行步骤；没有回滚方案不算完成发布',
+    },
+    'incident': {
+        '事件经过': '按时间顺序写发生了什么（触发、发现、扩散、止血），不要只写结论',
+        '影响范围': '表格列：受影响对象 / 时长 / 影响面 / 恢复情况',
+        '根因': '区分直接原因与根本原因；「人操作失误」不算根因，要追到机制缺陷',
+        '改进措施': '表格列：措施 / 责任人 / 截止日期 / 验证方式；每条可追踪',
+    },
 }
+
+# 分数的语义边界（2026-12-02）：score 只衡量「结构合规」——章节在不在、
+# 表格有没有数据行、模板注释/占位词有没有残留、链接存不存在。它不验证内容对错，
+# 也不衡量写得好不好。对外展示必须带这层语义，避免把 100 分读成「内容已验证」。
+SCORE_SCOPE = ('章节完整性', '表格数据行', '模板残留', '占位词', '明细子块', '链接有效')
+
+
+def score_semantic(score: int, errors, warns) -> str:
+    """把数字分翻译成人话，明确「结构达标」不等于「内容已验证」。"""
+    if errors:
+        return '结构未达标'
+    if warns:
+        return '结构达标（有提示项）'
+    return '结构达标（内容未验证）'
+
 
 # error 文案的修法提示（按插入顺序匹配，越具体越靠前）
 _ISSUE_HINTS = {
     '缺少必需章节': '补写该章节（见 hint）；确属不适用的章节可整节删除后重写，但必需章节不可缺',
     '缺少建议章节': '补写该章节（见 hint）能让契约更完整；确属不适用可留空缺省，但会扣分',
     '未填写': '把模板指引注释 <!-- --> 替换为实际内容；不适用的小节可删除',
+    '占位词': '把 TBD/TODO/待补充/待定 等占位词替换为实际内容；'
+              '决策表的「状态」列写「待定」是合法值、不受此限',
     '明细不足': '把每个接口写成一个独立小节「### <Method> <Path>」，直接从模板范例整块复制骨架',
     '子块': '接口小节内必须含 请求参数 / 响应字段 / 错误码 / 示例 四个「#### 」子块，'
             '且前三个各配一张至少 1 行数据的表——参数名、类型、必填、约束、示例都不能省',
@@ -195,6 +274,29 @@ _ISSUE_HINTS = {
 
 _MD_LINK_RE = re.compile(r'\[[^\]]*\]\(([^)]+)\)')
 _TABLE_SEP_RE = re.compile(r'^\|[\s:\-|]+\|\s*$')
+
+# 占位词（2026-12-02 P0#3）：TBD/TODO/待补充 之类算内容为空，不能拿满分过门。
+# 用整格/整句精确匹配（而非子串），避免误伤「待定稿」「TODO 列表的设计」这类真实内容。
+_PLACEHOLDER_WORDS = ('tbd', 'todo', '待补充', '待填写', '待定', '待确认', 'xxx', '见附件', '同上', '待补')
+_PLACEHOLDER_SINGLE = '|'.join(re.escape(w) for w in _PLACEHOLDER_WORDS)
+# 单个占位词（TBD / 待补充 / TODO:），或「TODO: 待补充」这种前缀+占位词叠加
+_PLACEHOLDER_WORD_RE = re.compile(
+    r'^\s*(?:' + _PLACEHOLDER_SINGLE + r')'
+    r'(?:\s*[：:]\s*(?:' + _PLACEHOLDER_SINGLE + r'))?\s*[：:]?\s*$',
+    re.IGNORECASE,
+)
+# 表格里这些列的值本身就可以是「待定」（决策表状态列、风险表状态列），不算占位。
+_PLACEHOLDER_META_COLS = ('状态', '结论', '决策', '决策人', '负责人', '优先级', '等级', '编号', '版本', '日期', '更新时间')
+# 「键列」（项/字段/参数名）的值本身叫「待确认」是合法条目名，不是占位内容。
+# 必须**精确**匹配：用子串会把「待拍板事项」也当成键列，反而漏掉真正的内容列。
+_PLACEHOLDER_KEY_COLS = ('项', '字段', '参数', '名称', '键', '项名', '字段名',
+                         'key', 'item', 'field', 'name')
+
+
+def _is_placeholder_exempt_col(col: str) -> bool:
+    c = str(col or '').strip().lower()
+    return (any(meta in c for meta in _PLACEHOLDER_META_COLS)
+            or c in _PLACEHOLDER_KEY_COLS)
 
 
 def _sections_of(content: str):
@@ -255,6 +357,43 @@ def _section_body(section_body_lines):
     return '\n'.join(section_body_lines)
 
 
+def _placeholder_hits(body_lines) -> list[str]:
+    """章节正文里「占位而非内容」的行（P0#3）。
+
+    两种命中：
+    1. 整行（去 markdown 列表符号后）就是占位词，如 `- TODO: 待补充`、`TBD`；
+    2. 表格数据行中，**内容列**（表头非元数据列）的单元格是占位词。
+       元数据列（状态/决策人/优先级等）的值允许是「待定」，不算占位。
+
+    返回命中描述列表（不含修法提示，由 _attach_hints 统一补）。
+    """
+    hits: list[str] = []
+    header_cols: list[str] = []
+    for i, line in enumerate(body_lines):
+        s = line.strip()
+        # —— 表格行 ——
+        if s.startswith('|'):
+            if _TABLE_SEP_RE.match(s):
+                continue
+            cells = [c.strip() for c in s.strip('|').split('|')]
+            nxt = body_lines[i + 1].strip() if i + 1 < len(body_lines) else ''
+            if _TABLE_SEP_RE.match(nxt):          # 表头行：记列名
+                header_cols = cells
+                continue
+            for ci, cell in enumerate(cells):
+                col = header_cols[ci] if ci < len(header_cols) else ''
+                if _is_placeholder_exempt_col(col):
+                    continue
+                if _PLACEHOLDER_WORD_RE.match(cell):
+                    hits.append(f'表格「{col or "第%d列" % (ci + 1)}」单元格「{cell}」是占位词')
+            continue
+        # —— 正文整行 ——
+        stripped = re.sub(r'^\s*(?:[-*+]|\d+[.)])\s*', '', s)  # 去列表符号
+        if stripped and _PLACEHOLDER_WORD_RE.match(stripped):
+            hits.append(f'正文行「{s}」是占位词')
+    return hits
+
+
 def _hint_for(kind: str, msg: str) -> str:
     """按问题文案匹配修法提示；缺章节类附上该章节的写作指引。"""
     if '缺少必需章节' in msg:
@@ -282,7 +421,7 @@ def check_content(kind: str, content, ws_dir=None) -> dict:  # noqa: C901, PLR09
     if not spec:
         return None
     if content is None:
-        return {'score': 0,
+        return {'score': 0, 'label': '结构未达标',
                 'errors': ['文档文件不存在或未写入（修法：PUT /doc 写入正文或 taskhub_scaffold_docs 生成骨架）'],
                 'warns': [], 'todo_left': 0}
 
@@ -290,15 +429,18 @@ def check_content(kind: str, content, ws_dir=None) -> dict:  # noqa: C901, PLR09
     sections = _sections_of(content)
     titles = [t for t, _ in sections]
 
-    # 1) 必需章节存在 + 章节内无残留模板指引注释
+    # 1) 必需章节存在 + 章节内无残留模板指引注释 + 无占位词（P0#3）
     for req in spec['sections']:
         hit = next((t for t in titles if req in t), None)
         if hit is None:
             errors.append(f'缺少必需章节「{req}」')
             continue
-        body = _section_body(next(b for t, b in sections if req in t))
+        body_lines = next(b for t, b in sections if req in t)
+        body = _section_body(body_lines)
         if '<!--' in body:
             errors.append(f'必需章节「{hit}」未填写（残留模板指引注释 <!-- -->）')
+        for h in _placeholder_hits(body_lines):
+            errors.append(f'必需章节「{hit}」{h}')
 
     # 1b) 语义必需组：任一别名命中即可（plan 等命名不统一的 kind）
     for aliases in spec.get('section_any', []):
@@ -309,10 +451,15 @@ def check_content(kind: str, content, ws_dir=None) -> dict:  # noqa: C901, PLR09
                           f'（{("、".join(aliases))}）')
         elif '<!--' in _section_body(hit[1]):
             errors.append(f'必需章节「{hit[0]}」未填写（残留模板指引注释 <!-- -->）')
+        else:
+            # P0#3：section_any 章节（plan 的实施步骤/验收/风险等）同样不能全是占位词。
+            # 这些章节不在 spec['sections'] 里，上面的 1) 覆盖不到，必须单独查。
+            for h in _placeholder_hits(hit[1]):
+                errors.append(f'必需章节「{hit[0]}」{h}')
 
     # 1a) 「文档信息」的『最后更新』不得留占位符（推进状态时系统会自动写入真实日期时间）
     info_hit = next(((t, b) for t, b in sections if INFO_TITLE in t), None)
-    if info_hit and _PLACEHOLDER_RE.search(_section_body(info_hit[1])):
+    if info_hit and _DATE_PLACEHOLDER_RE.search(_section_body(info_hit[1])):
         errors.append('「文档信息」的『最后更新』仍是占位符 %s'
                       '（修法：填真实日期时间；推进状态时系统会自动写入）'
                       % INFO_DATETIME_PLACEHOLDER)
@@ -350,7 +497,9 @@ def check_content(kind: str, content, ws_dir=None) -> dict:  # noqa: C901, PLR09
                             f'{label}「{u_title}」的「{block}」子块表格数据行不足（需 ≥{min_rows}）')
 
     # 3) 链接有效（仅检查指向 workspace 内 .md 的相对链接）
-    todo_left = content.count('<!--')
+    # todo_left 同时计入占位词（P0#3）：报告层能直接看到「还差多少没写」。
+    todo_left = content.count('<!--') + sum(
+        1 for _t, _b in sections for _h in _placeholder_hits(_b))
     if ws_dir:
         for m in _MD_LINK_RE.finditer(content):
             target = m.group(1).split('#')[0].strip()
@@ -368,7 +517,8 @@ def check_content(kind: str, content, ws_dir=None) -> dict:  # noqa: C901, PLR09
             warns.append(f'章节「{t}」仍有模板指引注释（未填或不需可删）')
 
     score = max(0, 100 - 20 * len(errors) - 5 * len(warns))
-    return {'score': score, 'errors': _attach_hints(kind, errors),
+    return {'score': score, 'label': score_semantic(score, errors, warns),
+            'errors': _attach_hints(kind, errors),
             'warns': _attach_hints(kind, warns), 'todo_left': todo_left}
 
 
@@ -400,10 +550,27 @@ def revision_prompt(kind: str, content, quality: dict) -> str:
 
 
 def traceability(req_content, test_content) -> dict:
-    """需求 FR-n ↔ 测试用例矩阵交叉追溯：找出未被任何用例引用的 FR。"""
-    frs = sorted(set(re.findall(r'\bFR-\d+\b', req_content or '')))
-    test_text = test_content or ''
-    missing = [fr for fr in frs if fr not in test_text]
+    """需求 FR-n ↔ 测试用例矩阵交叉追溯：找出未被任何用例引用的 FR。
+
+    两处修正（2026-12-02）：
+    1. 原实现用 `fr not in test_text` 子串判断，「覆盖 FR-10」被误算成「覆盖 FR-1」；
+    2. 覆盖面只认「用例清单」章节的**表格数据行**——正文叙述里顺带写「FR-2 也应
+       覆盖」不等于真有 TC-n。门控用这个判定，正文误提必须不能放行。
+    """
+    frs = set(re.findall(r'\bFR-\d+\b', req_content or ''))
+    covered: set[str] = set()
+    for title, body in _sections_of(test_content or ''):
+        if '用例清单' not in title:
+            continue
+        for i, line in enumerate(body):
+            s = line.strip()
+            if not s.startswith('|') or _TABLE_SEP_RE.match(s):
+                continue
+            nxt = body[i + 1].strip() if i + 1 < len(body) else ''
+            if _TABLE_SEP_RE.match(nxt):       # 表头行
+                continue
+            covered.update(re.findall(r'\bFR-\d+\b', s))
+    missing = sorted(frs - covered)
     return {'fr_total': len(frs), 'fr_uncovered': missing,
             'fr_covered': len(frs) - len(missing)}
 

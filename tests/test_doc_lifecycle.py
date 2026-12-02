@@ -68,10 +68,12 @@ def test_spec_full_chain_draft_review_approved(tmp_path):
 
 
 def test_adr_proposed_accepted_superseded_with_note(tmp_path):
+    # 骨架文档过不了质量门（P0#2 起 accepted/superseded 也受门控），
+    # 用 force 只测转移合法性；门控本身在 test_quality_coverage.py 单测。
     tid = _mk(tmp_path, 'decision')
     assert _set(tid, 'decision', 'superseded').status_code == 422
-    assert _set(tid, 'decision', 'accepted').status_code == 200
-    r = _set(tid, 'decision', 'superseded', note='superseded by ADR-7')
+    assert _set(tid, 'decision', 'accepted', force=True).status_code == 200
+    r = _set(tid, 'decision', 'superseded', note='superseded by ADR-7', force=True)
     assert r.status_code == 200
     assert r.json()['status']['note'] == 'superseded by ADR-7'
     st = client.get(f'/api/v1/tasks/{tid}/doc/statuses').json()['statuses']['decision']
@@ -80,7 +82,8 @@ def test_adr_proposed_accepted_superseded_with_note(tmp_path):
 
 def test_test_kind_branches_passed_or_failed(tmp_path):
     tid = _mk(tmp_path, 'test')
-    assert _set(tid, 'test', 'failed').status_code == 200
+    # passed/failed 自 P0#2 起也过质量门，骨架文档用 force 只测分支合法性。
+    assert _set(tid, 'test', 'failed', force=True).status_code == 200
     # failed 为终态，不能改判 passed（严格向前）
     assert _set(tid, 'test', 'passed').status_code == 422
 
@@ -88,8 +91,9 @@ def test_test_kind_branches_passed_or_failed(tmp_path):
 def test_incident_open_resolved_closed(tmp_path):
     tid = _mk(tmp_path, 'incident')
     assert _set(tid, 'incident', 'closed').status_code == 422
-    assert _set(tid, 'incident', 'resolved').status_code == 200
-    assert _set(tid, 'incident', 'closed').status_code == 200
+    # resolved/closed 自 P0#2 起也过质量门，骨架文档用 force 只测转移合法性。
+    assert _set(tid, 'incident', 'resolved', force=True).status_code == 200
+    assert _set(tid, 'incident', 'closed', force=True).status_code == 200
 
 
 def test_status_requires_document_first(tmp_path):
