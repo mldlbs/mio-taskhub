@@ -275,8 +275,15 @@ def cmd_probe(args: argparse.Namespace) -> int:
 # GOOD/WEAK 模式复用 tests/test_ratchet.py：GOOD=100分建基线，WEAK=95分触发回退
 DOC_INFO = ("## 文档信息\n| 项 | 值 |\n|---|---|\n| 文档版本 | v0.1 |\n"
             "| 最后更新 | 2026-09-23 |\n| 状态 | draft |\n| 负责人 | 张 |\n| 适用范围 | x |\n")
-QUALIFIED_SPEC = f"# Spec\n{DOC_INFO}## 1. 模块职责与边界\n做登录。\n## 2. 详细设计\n用 JWT。\n"
-BAD_SPEC = QUALIFIED_SPEC + "## 3. 附注\n<!-- 待补 -->\n"  # 0 error/1 warn → 95 分
+# 12-01 方案 A 起 spec 必填「待拍板决策」「风险假设」：缺任一节 100→60，探针夹具同步。
+_EXP_DECISION_SECTIONS = (
+    "## 3. 待拍板决策\n| 编号 | 待拍板事项 | 备选方案 | 建议 | 决策人 | 状态 |\n"
+    "|---|---|---|---|---|---|\n| D-1 | token 有效期 | 2h / 8h | 2h | 张三 | 待定 |\n"
+    "## 4. 风险假设\n| 编号 | 假设 / 风险 | 若不成立的后果 | 验证方式 | 状态 |\n"
+    "|---|---|---|---|---|\n| R-1 | JWT 库兼容 | 选型返工 | 跑 smoke | 未验证 |\n"
+)
+QUALIFIED_SPEC = f"# Spec\n{DOC_INFO}## 1. 模块职责与边界\n做登录。\n## 2. 详细设计\n用 JWT。\n{_EXP_DECISION_SECTIONS}"
+BAD_SPEC = QUALIFIED_SPEC + "## 5. 附注\n<!-- 待补 -->\n"  # 0 error/1 warn → 95 分
 
 
 def _mk_task(client, *, title: str, workspace: Optional[Path] = None,

@@ -380,3 +380,80 @@ def quality_of_file(kind: str, abs_path, ws_dir=None):
     except OSError:
         content = None
     return check_content(kind, content, ws_dir)
+
+
+# ── 跨文档「待拍板决策」编号一致性 ──────────────────────────────────────
+# D-1~D-n 是**同一任务内跨文档共享的编号空间**，不是每份文档自己的局部清单。
+# 起因（2026-12-02）：requirement 定 D-1~D-5，次日写 spec 时未回读 D 表，
+# 独立重排成另一份 D-1~D-5——同一 D-4 在两文档里含义不同。单文档质量门
+# （章节/行数/FR↔TC 追溯）全绿也漏掉了，只有 review_extract 把两份的
+# decision_point 并列提取后才肉眼比对发现。下面把这条约束变成机器校验。
+_DECISION_ID_RE = re.compile(r'^D-\d+$')
+
+
+def decision_table(content: str) -> dict[str, str]:
+    """从「待拍板决策」章节提取 {编号: 待拍板事项原文}。
+
+    表格首列是 D-n 编号，第二列是事项；表头/分隔行跳过。
+    没有该章节或没有合法编号行时返回空 dict。
+    """
+    for title, body in _sections_of(content or ''):
+        if '待拍板决策' not in title:
+            continue
+        out: dict[str, str] = {}
+        for i, line in enumerate(body):
+            s = line.strip()
+            if not s.startswith('|') or _TABLE_SEP_RE.match(s):
+                continue
+            nxt = body[i + 1].strip() if i + 1 < len(body) else ''
+            if _TABLE_SEP_RE.match(nxt):       # 表头行（下一行是分隔行）
+                continue
+            cells = [c.strip() for c in s.strip('|').split('|')]
+            if len(cells) >= 2 and _DECISION_ID_RE.match(cells[0]):
+                out[cells[0]] = cells[1]
+        return out
+    return {}
+
+
+def _norm_decision(text: str) -> str:
+    """事项归一化：忽略空白/标点/markdown 修饰，只比实质文字。"""
+    return re.sub(r'[\s\W_]+', '', str(text or '')).lower()
+
+
+def check_decision_consistency(docs: dict[str, str]) -> dict:
+    """校验同一任务内跨文档 D 编号含义一致。requirement 是权威源。
+
+    规则：
+    1. requirement 的 D 表不存在 → 无权威源，返回 checked=False（不误报）
+    2. 其他文档的 D 编号不在 requirement → error（新增决策必须先登记权威源）
+    3. 同一编号在不同文档事项不同 → error（同一编号必须指向同一事项）
+
+    docs: {kind: 文档正文}。只检查含合法 D 编号表的文档，没有决策表的
+    文档（api/test/runbook 等）自动跳过。
+    """
+    authoritative = decision_table(docs.get('requirement') or '')
+    if not authoritative:
+        return {'checked': False, 'errors': [], 'authoritative': {}, 'per_doc': {}}
+    ref = {did: _norm_decision(matter) for did, matter in authoritative.items()}
+    errors = []
+    per_doc = {'requirement': dict(authoritative)}
+    for kind in sorted(docs):
+        if kind == 'requirement':
+            continue
+        rows = decision_table(docs[kind] or '')
+        if not rows:
+            continue
+        per_doc[kind] = dict(rows)
+        for did, matter in rows.items():
+            if did not in ref:
+                errors.append(
+                    f"{kind} 的待拍板决策 {did}「{matter}」未在 requirement 登记："
+                    f"编号空间由 requirement 独占，新增决策先在 requirement 追加，"
+                    f"再回读到 {kind}")
+            elif _norm_decision(matter) != ref[did]:
+                errors.append(
+                    f"{kind} 的待拍板决策 {did} 与 requirement 含义不一致："
+                    f"requirement=「{authoritative[did]}」，{kind}=「{matter}」；"
+                    f"同一编号必须指向同一事项")
+    return {'checked': True, 'errors': errors,
+            'authoritative': dict(authoritative), 'per_doc': per_doc}

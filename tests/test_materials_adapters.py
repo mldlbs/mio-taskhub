@@ -1,6 +1,6 @@
 """P3：真实来源适配器、来源健康与端到端入库。"""
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from sqlmodel import Session
@@ -37,31 +37,38 @@ def _now():
     return datetime.now(timezone.utc)
 
 
+def _obs_dates():
+    """相对今天的两个观测日。写死日期会在 30 天窗口外整批变 0（2026-12-02 实测）。"""
+    return ((_now() - timedelta(days=2)).date().isoformat(),
+            (_now() - timedelta(days=1)).date().isoformat())
+
+
 def _write_observations(tmp_path, monkeypatch):
+    d1, d2 = _obs_dates()
     base = tmp_path / "observer"
     obs = base / "observations"
     obs.mkdir(parents=True)
-    (obs / "2026-10-27.json").write_text(json.dumps({
-        "date": "2026-10-27",
+    (obs / f"{d1}.json").write_text(json.dumps({
+        "date": d1,
         "observations": [
-            {"id": "hn-1", "timestamp": "2026-10-27T10:00:00Z",
+            {"id": "hn-1", "timestamp": f"{d1}T10:00:00Z",
              "source": "hackernews",
              "content": "OpenLDK brings Java to Common Lisp (12 points by user)",
              "url": "https://example.com/1"},
-            {"id": "gh-1", "timestamp": "2026-10-27T11:00:00Z",
+            {"id": "gh-1", "timestamp": f"{d1}T11:00:00Z",
              "source": "github-trending",
              "content": "【GitHub】owner/repo ⭐1 — A deterministic toolkit",
              "metadata": {"description": "A deterministic toolkit"}},
         ],
     }, ensure_ascii=False), encoding="utf-8")
-    (obs / "2026-10-28.json").write_text(json.dumps({
-        "date": "2026-10-28",
+    (obs / f"{d2}.json").write_text(json.dumps({
+        "date": d2,
         "observations": [
-            {"id": "hn-2", "timestamp": "2026-10-28T10:00:00Z",
+            {"id": "hn-2", "timestamp": f"{d2}T10:00:00Z",
              "source": "hackernews",
              "content": "SQLite WAL mode cuts write latency by 40% (3 points by user2)",
              "url": "https://example.com/2"},
-            {"id": "gh-2", "timestamp": "2026-10-28T11:00:00Z",
+            {"id": "gh-2", "timestamp": f"{d2}T11:00:00Z",
              "source": "github-trending",
              "content": "【GitHub】acme/queue ⭐2 — SQLite job queue",
              "metadata": {"description": "SQLite &amp; WAL job queue"}},
@@ -82,7 +89,8 @@ def test_hn_adapter_and_cursor(tmp_path, monkeypatch):
     b2 = read_hn(days=30, cursor=batch.cursor)
     assert len(b2.records) == 0
 
-    b3 = read_hn(days=30, cursor='{"last_date": "2026-10-27"}')
+    d1, _ = _obs_dates()
+    b3 = read_hn(days=30, cursor=json.dumps({"last_date": d1}))
     assert [r.external_id for r in b3.records] == ["hn-2"]
 
 
@@ -119,7 +127,8 @@ def test_doc_requirement_adapter(tmp_path):
             completed_at=_now(),
             doc_paths={"requirement": "docs/req.md"},
             doc_statuses={"requirement": {
-                "state": "approved", "at": "2026-10-27T00:00:00+00:00",
+                "state": "approved",
+                "at": f"{_obs_dates()[0]}T00:00:00+00:00",
             }},
         ))
         s.add(Task(

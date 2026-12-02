@@ -64,6 +64,19 @@ def _iter_py(rel_dir: str, suffix: str = ".py"):
 
 
 def _version() -> str:
+    """版本号以 mio_taskhub/version.py 为唯一权威（与 test_version_consistency 同口径）。
+
+    pyproject.toml 仅作兜底：历史上发版脚本只覆写 version.py（如 0.9.0），
+    只读 pyproject 会让 README 长期停在旧版本（实测停在 v0.6.1）。
+    """
+    version_py = ROOT / "mio_taskhub" / "version.py"
+    if version_py.exists():
+        m = re.search(
+            r'__version__\s*=\s*"([^"]+)"',
+            version_py.read_text(encoding="utf-8"),
+        )
+        if m:
+            return m.group(1)
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     m = re.search(r'^version\s*=\s*"([^"]+)"', pyproject, re.M)
     return m.group(1) if m else "unknown"

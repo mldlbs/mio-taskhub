@@ -735,6 +735,32 @@ def set_doc_status(task_id: str, kind: str, body: dict, db: Session = Depends(ge
                 'ratchet': _blocked,
                 'hint': '把质量分/用例数补回基线以上；若确为有意下调，用 force=true 并留痕'})
 
+    # 跨文档「待拍板决策」编号一致性（2026-12-02）：D-n 是任务内跨文档共享的
+    # 编号空间，requirement 是权威源；spec 等文档不得重排编号或另起一份清单。
+    # 单文档质量门查不到这类错位（章节/行数/FR↔TC 全绿照样漏），单独校验。
+    decision_check = None
+    # 注意：不受 force 影响——force 只绕过「质量分/棘轮」这类主观门槛，
+    # D 编号错位是事实性冲突，force 推进也不能让它悄悄过去。
+    if state in GATED_TARGETS and kind in ('requirement', 'spec', 'api', 'decision'):
+        from mio_taskhub.doc_quality import check_decision_consistency
+        _cmp_docs = {}
+        for _k in ('requirement', 'spec', 'api', 'decision'):
+            _, _p = _doc_target(t, _k)
+            if _p is not None and _p.is_file():
+                with contextlib.suppress(OSError):
+                    _cmp_docs[_k] = _p.read_text(encoding='utf-8', errors='replace')
+        decision_check = check_decision_consistency(_cmp_docs)
+        if decision_check['errors']:
+            _restore_info()
+            raise HTTPException(422, detail={
+                'message': '跨文档「待拍板决策」编号不一致：D-n 是任务内共享编号空间，'
+                           'requirement 为权威源，其他文档不得重排或另起清单',
+                'decision_consistency': decision_check,
+                'hint': '回读 requirement 的待拍板决策表，按同一编号与事项改写本任务其他文档；'
+                        '确需新增决策先在 requirement 登记编号再回读。'
+                        '此项为事实冲突，force=true 也不放行',
+            })
+
     from datetime import datetime as _dt
     from datetime import timezone as _tz
     statuses[kind] = {'state': state, 'at': _dt.now(_tz.utc).isoformat(),
@@ -747,8 +773,33 @@ def set_doc_status(task_id: str, kind: str, body: dict, db: Session = Depends(ge
                         'forced': forced or None,
                         'quality_score': quality and quality['score']})
     db.commit()
+
+    # FR-1（研发评审会）：文档推进到 review 时自动铺出评审点。
+    # 质量门已在上面校验（force 是人为绕过），这里 best-effort：
+    # 提取失败不能让状态推进跟着失败——失败原因写事件供排查，响应里也带上。
+    # 提取本身幂等（同 task 同文档 dedup_key 判重），重复推进不会新增重复点。
+    review_extract = None
+    if state == 'review' and kind in ('requirement', 'spec', 'api', 'decision'):
+        try:
+            from mio_taskhub.api.review_meetings import extract_points
+            _result = extract_points(
+                {'task_id': t.id, 'kinds': [kind], 'include_llm': False}, db)
+            review_extract = {
+                'points': len(_result.get('points') or []),
+                'skipped': _result.get('skipped', 0),
+            }
+        except Exception as _e:  # noqa: BLE001
+            db.rollback()
+            _err_text = f'{type(_e).__name__}: {str(_e)[:200]}'
+            review_extract = {'error': _err_text}
+            with contextlib.suppress(Exception):
+                emit_event(db, type='review_auto_extract_failed', entity='task',
+                           entity_id=t.id, payload={'kind': kind, 'error': _err_text})
+                db.commit()
+
     return {'kind': kind, 'status': statuses[kind], 'doc_paths': dict(t.doc_paths or {}),
-            'quality': quality}
+            'quality': quality, 'review_extract': review_extract,
+            'decision_consistency': decision_check}
 
 
 @router.get('/{task_id}/ratchet')
@@ -844,9 +895,15 @@ def doc_quality_report(task_id: str, db: Session = Depends(get_session)):
     tra = (traceability(req_c, test_c)
            if (req_c or test_c) else {'fr_total': 0, 'fr_covered': 0, 'fr_uncovered': []})
 
+    # 跨文档 D 编号一致性：单文档分数全 100 也查不出编号错位，报告层单列一项。
+    from mio_taskhub.doc_quality import check_decision_consistency
+    _cmp_docs = {k: _content(k) or '' for k in ('requirement', 'spec', 'api', 'decision')}
+    decision_consistency = check_decision_consistency(_cmp_docs)
+
     scored = [d['score'] for d in docs.values() if d.get('registered')]
     return {'docs': docs,
             'traceability': tra,
+            'decision_consistency': decision_consistency,
             'summary': {'scored_docs': len(scored),
                         'avg_score': round(sum(scored) / len(scored)) if scored else None,
                         'total_errors': sum(len(d.get('errors') or []) for d in docs.values()

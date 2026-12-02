@@ -33,14 +33,17 @@ def test_current_metrics_kinds():
 
 def test_check_ratchet_baseline_block_bump():
     with Session(engine) as db:
-        # 首次 → 建基线
-        blocked, bumps = check_ratchet(db, 't1', 'spec', '# S\n## 文档信息\n| 项 | 值 |\n|---|---|\n| 文档版本 | v0.1 |\n| 最后更新 | 2026-09-23 |\n| 状态 | draft |\n| 负责人 | x |\n| 适用范围 | y |\n## 模块职责与边界\nok\n## 详细设计\nok\n')
+        # 首次 → 建基线（12-01 起 spec 必填「待拍板决策」「风险假设」，夹具同步）
+        good = ('# S\n## 文档信息\n| 项 | 值 |\n|---|---|\n| 文档版本 | v0.1 |\n'
+                '| 最后更新 | 2026-09-23 |\n| 状态 | draft |\n| 负责人 | x |\n| 适用范围 | y |\n'
+                '## 模块职责与边界\nok\n## 详细设计\nok\n' + DECISION_SECTIONS)
+        blocked, bumps = check_ratchet(db, 't1', 'spec', good)
         assert bumps and bumps[0]['metric'] == 'score' and bumps[0]['value'] == 100
         assert blocked == []
         db.commit()
 
         # 回退 → blocked
-        bad = "# S\n## 文档信息\n| 项 | 值 |\n|---|---|\n| 文档版本 | v0.1 |\n| 最后更新 | 2026-09-23 |\n| 状态 | draft |\n| 负责人 | x |\n| 适用范围 | y |\n## 模块职责与边界\nok\n## 详细设计\nok\n## 额外\n<!-- 未填的指引注释 → warn 扣分 -->\n"
+        bad = good + "## 额外\n<!-- 未填的指引注释 → warn 扣分 -->\n"
         blocked2, _ = check_ratchet(db, 't1', 'spec', bad)
         assert blocked2 and blocked2[0] == {'kind': 'spec', 'metric': 'score',
                                             'current': 95, 'baseline': 100}
@@ -51,7 +54,14 @@ def test_check_ratchet_baseline_block_bump():
 
 INFO = ("## 文档信息\n| 项 | 值 |\n|---|---|\n| 文档版本 | v0.1 |\n"
         "| 最后更新 | 2026-09-23 |\n| 状态 | draft |\n| 负责人 | 张 |\n| 适用范围 | x |\n")
-GOOD_SPEC = f"# Spec\n{INFO}## 1. 模块职责与边界\n做登录。\n## 2. 详细设计\n用 JWT。\n"
+# 12-01 方案 A 后 spec 的必填章节：缺任一节质量分 100→60，棘轮夹具必须跟上。
+DECISION_SECTIONS = (
+    "## 3. 待拍板决策\n| 编号 | 待拍板事项 | 备选方案 | 建议 | 决策人 | 状态 |\n"
+    "|---|---|---|---|---|---|\n| D-1 | token 有效期 | 2h / 8h | 2h | 张三 | 待定 |\n"
+    "## 4. 风险假设\n| 编号 | 假设 / 风险 | 若不成立的后果 | 验证方式 | 状态 |\n"
+    "|---|---|---|---|---|\n| R-1 | JWT 库兼容 | 选型返工 | 跑 smoke | 未验证 |\n"
+)
+GOOD_SPEC = f"# Spec\n{INFO}## 1. 模块职责与边界\n做登录。\n## 2. 详细设计\n用 JWT。\n{DECISION_SECTIONS}"
 # 加一个带残留注释的可选章节 → 只产生 warn（errors 仍为 0）→ 分数 95
 WEAK_SPEC = GOOD_SPEC + "## 3. 附注\n<!-- 待补 -->\n"
 

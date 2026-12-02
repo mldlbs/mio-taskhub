@@ -2,8 +2,28 @@
 
 ## Unreleased
 
+> 尚未发版的改动。
+
+### Fixed — 版本号单一事实源未贯穿（发版漏抬四处）
+- **现象**：`version.py` 已是 0.9.0（远端 tag `v0.9.0` 指向 `217159a`），但 `pyproject.toml` / `otel.py` 仍是 0.6.1、CHANGELOG 无 `## v0.9.0`、README 显示 v0.6.1，`test_version_consistency` 4 条红。
+- **根因**：发版提交只由 `packaging/build.ps1 -Version` 覆写 `version.py`，其余四处靠人工同步，无人校验。
+- **修复**：`pyproject.toml` / `otel.py` 对齐 0.9.0；补本节 changelog；`gen_readme_stats.py::_version()` 改为优先读 `version.py`，pyproject 仅兜底——README 不再被漏抬的 pyproject 拖回旧版本。
+
+### Fixed — 测试夹具漂移导致的存量红灯
+- 12-01 spec 新增两个必填章节后，`tests/test_ratchet.py` 与 `experiments/harness/run_m.py` 的 spec 夹具未同步（100→60、首轮 review 422），补齐章节。
+- `tests/test_materials_adapters.py` 把观测文件日期写死为 2026-10-27/28，超过 `days=30` 窗口后整批读 0；改为相对当前日期。
+
+### Added — 跨文档「待拍板决策」编号一致性门
+- **问题**：requirement 定义 D-1~D-5 后，spec 独立重排编号（D-4/D-5 含义互换），7 份文档质量全 100 分、FR 10/10 仍漏过。
+- **修复**：`doc_quality.check_decision_consistency()` 以 requirement 为权威源，编号不在源或事项文本不一致即报错；接入 `set_doc_status` 质量门（不受 `force` 豁免）与 `GET /doc/quality` 报告。
+
+### Added — 研发评审会 FR-1 自动提取
+- 文档推进到 review 时 best-effort 触发 `extract_points()`；提取失败不阻塞状态推进，响应暴露 `review_extract` 计数。
+
+## v0.9.0 (2026-12-01)
+
 > 独立安装与卸载程序：图形安装向导、正规卸载入口（Windows「应用和功能」）、快捷方式、确定性打包。
-> 版本号在发版提交（`chore(release)`）统一抬升并打 tag —— 本节保持 Unreleased。
+> 版本号在发版提交（`chore(release)`）统一抬升并打 tag。
 
 ### Added — 阻塞项规则出处（source_ref）
 - **问题**：上一轮给每条问题加了 `evidence`（判定依据：字段 + 当前值 + 期望值），回答「这条任务为什么命中」；但「凭什么这条算问题」——规则定义在哪个函数、哪份约定文档——面板没说，读者只能信。
