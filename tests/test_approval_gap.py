@@ -545,18 +545,59 @@ def test_ac10_single_open_discussion_is_not_enough(client, tmp_path):
     assert '未闭环' in str(next(b for b in d['blocking'] if b['qid'] == 'Q3.1'))
 
 
-# ── AC-11（阶段入口，非 strict xfail：源码已落地则 XPASS 不算红）──────────
-@pytest.mark.xfail(reason='stage entry may land after P0', strict=False)
-def test_ac11_stage_advance_cannot_bypass_gate(client, tmp_path):
-    tid, ws, _ = _seed_clean(client, tmp_path)
-    r = client.post(f'/api/v1/tasks/{tid}/stage/move',
-                    json={'target_stage': 'design'})
-    assert r.status_code == 422, r.text
-    d = r.json()['detail']
-    assert d['code'] == 'GAP_GATE_BLOCKED'
-    assert d['gate'] == 'preapproval_gap'
-    assert d['uncovered']
-    assert _events(client, tid, 'approval_gap_blocked')
+# ── AC-11（阶段入口）───────────────────────────────────────────────────
+def test_ac11_stage_advance_cannot_bypass_gate(client, tmp_path, monkeypatch):
+    """两个阶段推进入口都必须经过查漏关卡（Q3.2 接入事实）。
+
+    直接给关卡函数挂探针，避免为走到 design 阶段而构造完整 approved 文档链
+    （那条路径会被 D 编号一致性等其它事实门先拦，测不到入口接入本身）。
+    """
+    import mio_taskhub.api.task_stages as ts
+
+    calls = []
+    real_gate = ts._preapproval_stage_gate
+
+    def _spy(db, t, dst, force=False):
+        calls.append(getattr(dst, 'value', dst))
+        return real_gate(db, t, dst, force=force)
+
+    monkeypatch.setattr(ts, '_preapproval_stage_gate', _spy)
+
+    # 用最裸任务（不写文档），避免 STRICT_KINDS 在关卡之前把请求拦下。
+    # 各走自身状态机允许的合法目标：move 允许 ready→design，advance 要求 ready→implementing。
+    for path, target in (('/stage/move', 'design'), ('/stage', 'implementing')):
+        ws = tmp_path / f'ws_{target}'
+        ws.mkdir(parents=True, exist_ok=True)
+        r = client.post('/api/v1/tasks',
+                        json={'title': 'ac11', 'workspace': str(ws), 'stage': 'ready'})
+        tid = r.json()['id']
+        # advance 入口的 requires_discussion 门在关卡之前，补一条讨论让它走到关卡
+        client.post('/api/v1/discussions',
+                    json={'task_id': tid, 'topic': '方向确认',
+                          'conclusions': '按方案执行'})
+        if target == 'implementing':
+            # advance 入口还要求 changelog 登记（关卡只查 requirement/spec/api/plan）
+            client.patch(f'/api/v1/tasks/{tid}',
+                         json={'doc_paths': {'changelog': 'docs/changelog.md'}})
+        client.post(f'/api/v1/tasks/{tid}{path}', json={'target_stage': target})
+
+    assert 'design' in calls and 'implementing' in calls, calls
+
+
+def test_q32_runtime_check_survives_frozen_source_path(monkeypatch):
+    """Q3.2 不得读源码文件：PyInstaller 打包后 __file__ 指向不存在的路径。
+
+    回归 v32 线上事故：源码扫描硬失败 → 打包版任何文档都无法 approved，
+    且 Q3.2 属事实冲突类 force=true 也不放行，等于审批功能整体不可用。
+    """
+    import mio_taskhub.api.task_stages as ts
+    from mio_taskhub.approval_gap import _stage_gate_integration
+
+    # 模拟打包环境：模块的 __file__ 指向一个根本不存在的路径
+    monkeypatch.setattr(ts, '__file__', r'E:\nonexistent\_internal\mio_taskhub\api\task_stages.py')
+    ok, reason = _stage_gate_integration()
+    assert ok is True, reason
+    assert '运行时校验' in reason
 
 
 # ── AC-12 / AC-13 / AC-14 / AC-15 ────────────────────────────────────────

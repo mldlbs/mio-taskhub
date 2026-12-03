@@ -326,15 +326,40 @@ def _all_doc_contents(t) -> dict[str, str]:
 
 
 def _stage_gate_integration() -> tuple[bool, str]:
-    """Q3.2：源码级判定 move_to_stage 是否接入审批关卡（服务端可判）。"""
+    """Q3.2：运行时判定阶段推进入口是否接入审批关卡。
+
+    不能读源码文件：PyInstaller 打包后 `ts.__file__` 指向不存在的源码路径
+    （模块从 PYZ 内嵌字节码加载），源码扫描必然硬失败——这会让打包版
+    任何文档都无法批准，且 Q3.2 属事实冲突类 force=true 也不放行。
+
+    改为运行时对象检查，源码环境与打包环境同口径：
+      1. task_stages 模块确有 `_preapproval_stage_gate` 函数；
+      2. `advance_stage` / `move_to_stage` 的字节码（含嵌套 code object）
+         确实引用了该函数——防止「只定义不调用」的假接入。
+    """
     try:
         import mio_taskhub.api.task_stages as ts  # noqa: PLC0415
-        src = Path(ts.__file__).read_text(encoding='utf-8', errors='replace')
+
+        if getattr(ts, '_preapproval_stage_gate', None) is None:
+            return False, 'task_stages 模块无 _preapproval_stage_gate，阶段推进可绕过'
+
+        def _names(co) -> set:
+            out = set(co.co_names)
+            for c in co.co_consts:
+                if hasattr(c, 'co_names'):
+                    out |= _names(c)
+            return out
+
+        for entry in ('advance_stage', 'move_to_stage'):
+            fn = getattr(ts, entry, None)
+            if fn is None or not hasattr(fn, '__code__'):
+                return False, f'task_stages 无 {entry} 入口，无法确认关卡接入'
+            if '_preapproval_stage_gate' not in _names(fn.__code__):
+                return False, f'{entry} 未调用 _preapproval_stage_gate，阶段推进可绕过'
+        return True, 'advance_stage/move_to_stage 均调用 _preapproval_stage_gate（运行时校验）'
     except Exception as e:  # noqa: BLE001
-        return False, f'无法读取 task_stages 源码：{type(e).__name__}: {str(e)[:120]}'
-    if 'approval_gap' in src or '_preapproval' in src:
-        return True, 'move_to_stage 已发现 approval_gap/_preapproval 接入'
-    return False, 'move_to_stage 未发现关卡调用，阶段推进可绕过'
+        # fail-closed：检查器自身异常不得算通过（对齐 Q7.1/Q7.2）
+        return False, f'无法判定阶段关卡接入：{type(e).__name__}: {str(e)[:120]}'
 
 
 def _git_branch(ws: str) -> str | None:

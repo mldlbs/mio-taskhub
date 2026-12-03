@@ -4,6 +4,12 @@
 
 > 尚未发版的改动。
 
+### Fixed — Q3.2 打包环境源码扫描硬失败（v32 线上事故）
+
+- **症状**：v32 打包部署后任何文档都无法批准。Q3.2（阶段推进必经关卡）在 PyInstaller 环境读取 `task_stages.__file__` 指向的源码路径，该文件不存在 → 硬 FAIL；且 Q3.2 属事实冲突类 `force=true` 也不放行，审批功能整体不可用。
+- **修复**：改为运行时对象检查——确认 `task_stages` 模块有 `_preapproval_stage_gate`，并用字节码 `co_names`（含嵌套 code object）验证 `advance_stage` / `move_to_stage` 确实调用了它。源码环境与打包环境同口径，异常仍 fail-closed。
+- **测试**：新增 `test_q32_runtime_check_survives_frozen_source_path`（monkeypatch `__file__` 为不存在路径）；AC-11 从 xfail 转正，改用探针验证两个阶段入口都经过关卡。专项 30 passed。
+
 ### Added — 审批前查漏关卡（先查漏、再送审；沉默≠同意）
 
 审批口径变更：质量门 100 分只说明**结构达标**，不代表对需求的理解没有遗漏；没查漏就 approved 等于默认同意，禁止。在 `set_doc_status` 推进到 approved 之前插入查漏关卡，阶段推进（`advance_stage` / `move_to_stage`）同步复查，堵住「文档状态已批但查漏未过」的后门。
