@@ -20,6 +20,7 @@ def run_migrations(target_engine=None):  # noqa: C901
             _migrate_task_hierarchy(conn)
             _migrate_task_decomposition(conn)
             _migrate_task_completion_gate(conn)
+            _migrate_task_doc_statuses_gap_review(conn)
         if "run" in tables:
             _migrate_run_diff_gate(conn)
             _migrate_run_evidence(conn)
@@ -45,6 +46,7 @@ def run_migrations(target_engine=None):  # noqa: C901
             _migrate_ratchet_baseline(conn)
 
         _migrate_observability(conn)
+        _migrate_approval_gap_snapshot(conn)
         if "material_witness" in tables:
             _migrate_materials(conn)
         _drop_orphan_tables(conn)
@@ -59,6 +61,69 @@ def _migrate_materials(conn):
             "CREATE UNIQUE INDEX IF NOT EXISTS uq_material_witness_primary "
             "ON material_witness (material_id) WHERE is_primary = 1"
         ))
+
+
+def _migrate_approval_gap_snapshot(conn):
+    """审批前查漏快照表（规格 §2.7）。CREATE IF NOT EXISTS + 索引，重复跑幂等。
+
+    与 models.ApprovalGapSnapshot 的字段一一对应；created_at 存 ISO8601 字符串。
+    """
+    conn.execute(text(
+        "CREATE TABLE IF NOT EXISTS approval_gap_snapshot ("
+        "id VARCHAR PRIMARY KEY, "
+        "task_id VARCHAR NOT NULL, "
+        "kind VARCHAR NOT NULL, "
+        "content_sha VARCHAR NOT NULL DEFAULT '', "
+        "verdict VARCHAR NOT NULL DEFAULT 'UNCOVERED', "
+        "items JSON NOT NULL DEFAULT '{}', "
+        "trigger VARCHAR NOT NULL DEFAULT 'manual', "
+        "actor VARCHAR NOT NULL DEFAULT '', "
+        "forced BOOLEAN NOT NULL DEFAULT 0, "
+        "created_at VARCHAR NOT NULL)"
+    ))
+    conn.execute(text(
+        "CREATE INDEX IF NOT EXISTS ix_approval_gap_snapshot_task_id "
+        "ON approval_gap_snapshot (task_id)"))
+    conn.execute(text(
+        "CREATE INDEX IF NOT EXISTS ix_approval_gap_snapshot_kind "
+        "ON approval_gap_snapshot (kind)"))
+    conn.execute(text(
+        "CREATE INDEX IF NOT EXISTS ix_approval_gap_snapshot_created_at "
+        "ON approval_gap_snapshot (created_at)"))
+
+
+def _migrate_task_doc_statuses_gap_review(conn):
+    """为存量 task.doc_statuses 的每个 kind 注入 gap_review 默认值，不覆盖已存在的。
+
+    沉默 = UNCOVERED：存量任务不能因「没有载体」被默认当作已确认。
+    幂等：只在缺 gap_review 时写回，重复启动不再改动任何行。
+    """
+    import json as _json
+
+    from mio_taskhub.approval_gap import gap_review_default
+
+    rows = conn.execute(text(
+        "SELECT id, doc_statuses FROM task "
+        "WHERE doc_statuses IS NOT NULL AND doc_statuses != ''"
+    )).fetchall()
+    for task_id, raw in rows:
+        try:
+            statuses = _json.loads(raw) if isinstance(raw, str) else (raw or {})
+        except (ValueError, TypeError):
+            continue
+        if not isinstance(statuses, dict):
+            continue
+        changed = False
+        for kind, entry in statuses.items():
+            if not isinstance(entry, dict) or isinstance(entry.get('gap_review'), dict):
+                continue
+            entry['gap_review'] = gap_review_default()
+            changed = True
+        if changed:
+            conn.execute(
+                text("UPDATE task SET doc_statuses = :ds WHERE id = :tid"),
+                {"ds": _json.dumps(statuses, ensure_ascii=False), "tid": task_id},
+            )
 
 
 def _drop_orphan_tables(conn):

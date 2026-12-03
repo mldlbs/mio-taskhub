@@ -74,6 +74,7 @@ _EFFORT = {
     "doc_gap": "mid",
     "context_docs_missing": "mid",
     "contract_missing": "mid",
+    "checker_error": "low",
     # risk
     "retry_history": "mid",
     "bounce_history": "mid",
@@ -265,10 +266,31 @@ def _input_items(db: Session, t: Task) -> list[dict]:  # noqa: C901
             from mio_taskhub.completion_gate import build_readiness
             ready = build_readiness(db, t)
         except Exception:
-            ready = {"ready": True, "missing": []}
+            # G13 fail-closed：检查器异常不得算通过（对齐 claim.py:147-156 的
+            # `except: return False`）。原实现 `ready={"ready":True,"missing":[]}`
+            # 让检查器坏掉反而放行，这里改为明确的 checker_error 阻断项。
+            ready = {"ready": False, "missing": [
+                {"kind": "checker_error", "reason": "checker_error", "path": ""},
+            ]}
         for m in ready.get("missing") or []:
             kind_cn = {"requirement": "需求", "spec": "技术方案", "api": "接口契约",
                        "plan": "实施计划", "test": "测试", "review": "验收"}.get(m.get("kind"), m.get("kind"))
+            if m.get("reason") == "checker_error":
+                items.append(_item(
+                    "checker_error", "input", "blocking",
+                    "检查器执行失败，就绪度无法判定",
+                    "执行就绪检查时检查器抛了异常，系统拿不到「文档是否齐备」的判定结果。"
+                    "过去这里把异常当作「就绪」，等于检查器坏掉反而放行；"
+                    "现在按 fail-closed 处理：拿不到结论就不能算通过。",
+                    "任务可能在文档缺失的情况下被领取执行，做到一半才发现依据不全，"
+                    "返工成本比先修检查器高得多。",
+                    steps=["查看服务端日志，定位检查器抛异常的具体原因。",
+                           "修复后刷新就绪度，确认结论来自真实检查而不是异常兜底。"],
+                    owner="运维 / 任务负责人",
+                    evidence="checker_error: build_readiness 抛异常，按 fail-closed 阻断",
+                    ref_id=str(m.get("kind") or ""),
+                ))
+                continue
             if m.get("reason") == "registered_but_file_missing":
                 # completion_gate 是把登记路径当相对路径、拼在 workspace 下判存在的：
                 # 没有 workspace 或登记的是绝对路径时它会误判。这里用文档解析器再核一次，

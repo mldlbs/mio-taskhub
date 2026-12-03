@@ -14,6 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from mio_taskhub.api import (
     adr,
     agents,
+    approval_gap,
     board,
     cockpit,
     decompose,
@@ -298,6 +299,8 @@ app.include_router(tasks.router, prefix="/api/v1", tags=["tasks"])
 app.include_router(decompose.router, prefix="/api/v1", tags=["tasks"])
 app.include_router(deviations.router, prefix="/api/v1", tags=["tasks"])
 app.include_router(task_documents.router, prefix="/api/v1", tags=["tasks"])
+# 审批前查漏关卡：显式确认 / 异议闭环 / 快照 / 跨 kind 汇总（规格 §5）
+app.include_router(approval_gap.router, prefix="/api/v1", tags=["approval-gap"])
 # FR-07（任务 c8316737）：任务级只读 diff 路由
 from mio_taskhub.api import task_diff
 

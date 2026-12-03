@@ -20,6 +20,12 @@ os.environ.setdefault(
     os.path.join(tempfile.gettempdir(), "mio_home_tests_missing"),
 )
 
+# 审批前查漏关卡（生产默认 block：沉默≠同意）。存量测试用简单文档夹具验证的是
+# 质量门/状态机/重写保护本身，不构造 29 项查漏证据；默认 warn 让关卡照常执行、
+# 落快照与事件，但不阻断这些无关用例。要验证关卡拦截行为的用例（tests/test_approval_gap.py）
+# 在自己的 autouse fixture 里显式设 block，覆盖此默认值。生产默认 block 不受影响。
+os.environ.setdefault("MIO_PREAPPROVAL_GAP_GATE", "warn")
+
 # F2 修复（T4.3）：关闭 insight_remediator 后台自动建任务——它会创建 ready 任务，
 # 污染 claim/挑选类用例（如 test_claim_only_picks_ready），造成跨用例 flaky。
 os.environ.setdefault("MIO_INSIGHT_AUTOTASK", "0")

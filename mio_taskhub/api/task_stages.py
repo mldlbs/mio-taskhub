@@ -135,6 +135,99 @@ def _incoming_doc_kinds(body: dict) -> set:
     return kinds
 
 
+def _preapproval_stage_gate(db: Session, t: Task, dst: TaskStage,
+                            force: bool = False) -> list:
+    """Q3.2（G05/G06）：阶段推进前复查「审批前查漏」。
+
+    只复查目标阶段门槛内**已落盘且状态已达 approved** 的文档——这些文档状态上达标，
+    若 gap_review 不是 CLEARED，阶段推进就成了绕过审批前关卡的后门。
+    未达 approved 的由 `_check_lifecycle_gate` 拦，这里不重复。
+
+    复用规则（规格 §3.3）：gap_review.verdict == CLEARED 且 content_sha 未漂移 → 直接放行，
+    不要求人重复点确认；sha 一变则全部 CONFIRMED_CLEAN 回落，必须重审。
+    """
+    from datetime import datetime, timezone
+
+    from mio_taskhub.approval_gap import (
+        compute_sha, derive_verdict, ensure_gap_review, force_allowed,
+        gate_mode, run_checks,
+    )
+    from mio_taskhub.read_evidence import resolve_doc_path
+
+    gate = _gates_upto(dst)
+    if not gate or getattr(t, "doc_gate_exempt", False):
+        return []
+    mode = gate_mode(t)
+    if mode == "off":
+        return []
+    statuses = dict(getattr(t, "doc_statuses", None) or {})
+    docs: dict[str, str] = {}
+    blocked: list[dict] = []
+    forced_items: list[dict] = []
+    for kind in gate:
+        try:
+            p = resolve_doc_path(t, kind)
+        except OSError:
+            p = None
+        if p is None or not p.is_file():
+            continue
+        entry = statuses.setdefault(kind, {})
+        if not reached_state(kind, entry.get("state"), "approved"):
+            continue
+        try:
+            text = p.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        docs[kind] = text
+        sha = compute_sha(text)
+        gr = entry.get("gap_review") or {}
+        if gr.get("verdict") == "CLEARED" and gr.get("content_sha") == sha:
+            continue
+        gr = ensure_gap_review(statuses, kind, sha)
+        items = run_checks(db, t, kind, sha, docs)
+        gr["items"] = items
+        gr["checked_at"] = datetime.now(timezone.utc).isoformat()
+        gr["verdict"] = derive_verdict(items)
+        statuses[kind]["gap_review"] = gr
+        if gr["verdict"] == "CLEARED":
+            continue
+        can_force = force_allowed(gr["verdict"], items)
+        detail = {
+            "kind": kind,
+            "verdict": gr["verdict"],
+            "content_sha": sha,
+            "force_allowed": can_force,
+            "uncovered": [q for q, v in items.items() if v.get("state") == "UNCOVERED"],
+            "objected": [q for q, v in items.items() if v.get("state") == "OBJECTED"],
+            "blocking": [{"qid": q, **v} for q, v in items.items()
+                         if v.get("machine_result") in ("FAIL", "ERROR")],
+        }
+        (forced_items if (mode == "warn" or (force and can_force)) else blocked).append(detail)
+    t.doc_statuses = statuses
+    db.add(t)
+    if forced_items:
+        emit_event(db, type="approval_gap_stage_forced", entity="task", entity_id=t.id,
+                   payload={"target": dst.value, "items": forced_items, "mode": mode})
+    if blocked:
+        emit_event(db, type="approval_gap_blocked", entity="task", entity_id=t.id,
+                   payload={"target": dst.value, "blocking": blocked,
+                            "trigger": "stage_advance"})
+        db.commit()
+        raise HTTPException(422, detail={
+            "code": "GAP_GATE_BLOCKED",
+            "gate": "preapproval_gap",
+            "message": (f"阶段推进到 {dst.value} 被审批前查漏关卡拦下："
+                        + "；".join(f"{b['kind']}={b['verdict']}" for b in blocked)
+                        + "。文档状态虽已批准，但按「先查漏、再送审」口径仍不可推进"),
+            "target_stage": dst.value,
+            "blocking_by_kind": blocked,
+            "force_allowed": any(b["force_allowed"] for b in blocked),
+            "hint": ("先到「文档」tab 的审批前查漏区块逐项确认；"
+                     "确需跳过加 force=true（仅可绕项有效，事实冲突不可绕）"),
+        })
+    return forced_items
+
+
 def _check_lifecycle_gate(t: Task, dst: TaskStage, force: bool = False,  # noqa: C901
                           skip_kinds=None):
     """进入目标阶段前校验文档生命周期状态已达门槛。
@@ -517,6 +610,7 @@ def advance_stage(task_id: str, body: dict, db: Session = Depends(get_session)):
     forced_gate = _check_lifecycle_gate(t, dst,
                                         force=bool((body or {}).get("force")),
                                         skip_kinds=_incoming_doc_kinds(body))
+    _preapproval_stage_gate(db, t, dst, force=bool((body or {}).get("force")))
     if dst == TaskStage.DONE:
         _check_done_gate(t, db)
     m1_events = []
@@ -603,6 +697,7 @@ def move_to_stage(task_id: str, body: dict, db: Session = Depends(get_session)):
     forced_gate = _check_lifecycle_gate(t, dst,
                                         force=bool((body or {}).get("force")),
                                         skip_kinds=_incoming_doc_kinds(body))
+    _preapproval_stage_gate(db, t, dst, force=bool((body or {}).get("force")))
     if dst == TaskStage.DONE:
         _check_done_gate(t, db)
     m1_events = []

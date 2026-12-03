@@ -4,6 +4,18 @@
 
 > 尚未发版的改动。
 
+### Added — 审批前查漏关卡（先查漏、再送审；沉默≠同意）
+
+审批口径变更：质量门 100 分只说明**结构达标**，不代表对需求的理解没有遗漏；没查漏就 approved 等于默认同意，禁止。在 `set_doc_status` 推进到 approved 之前插入查漏关卡，阶段推进（`advance_stage` / `move_to_stage`）同步复查，堵住「文档状态已批但查漏未过」的后门。
+
+- **三态载体**：`task.doc_statuses[kind].gap_review`，每 kind 29 条查漏项三态（UNCOVERED / CONFIRMED_CLEAN / OBJECTED），绑定 `content_sha`；正文一改，此前确认全部回落 UNCOVERED，必须重审。冷数据落 `approval_gap_snapshot` 表（含触发器、审阅人、绕过留痕）。
+- **29 条规则**：hard 19 / explicit 9 / hint 1（Q7.4 仅提示不阻断）。覆盖需求理解、决策偏差、评审讨论、依赖前置、交付验收、读证证据、检查器健康七类。hard 项机器可判、空集独立 FAIL、异常 fail-closed（对齐 `claim.py`）；事实冲突（D 编号、FR 空集等）`force=true` 也不放行。
+- **显式确认 API**：`POST /approval-gap/{kind}/confirm`（逐条确认/异议，四项证据由服务端注入，不接受客户端伪造审阅人/时间/sha）、`objection/{qid}/close`、`GET snapshot`（含历史）与跨 kind `summary`。
+- **逃生舱**：`MIO_PREAPPROVAL_GAP_GATE=block|warn|off` 默认 `block`；`MIO_PREAPPROVAL_GAP_LEGACY=1` 存量一轮 warn；`MIO_GAP_SELF_REVIEW=allow|deny`。所有绕过落快照 + 事件 + 响应醒目标记，绝不静默。
+- **fail-closed 修正**：`readiness.py` 的 `build_readiness` 异常分支从 `ready=True, missing=[]` 改为 `ready=False` + `checker_error` blocking 项——检查器自身出错不再算通过。
+- **测试隔离**：存量测试在 conftest 默认 `warn`（关卡照跑、落快照、不阻断其原本验证的质量门/状态机行为）；`tests/test_approval_gap.py` 的 autouse fixture 显式设 `block` 验证生产口径。新增 `tests/test_approval_gap.py` 29 例（AC-R1/R2/R3、AC-1~AC-21），28 passed + 1 xfail（AC-11 阶段入口已落地，XPASS 记 xfail 不算红）。
+- 全量：2229 passed；6 failed / 31 errors 均为多 worker 并行改文件中的中间态或沙箱批量删除保护假红，单跑复验全绿（README 6 例、update/value_discovery 59 例）。
+
 ### Fixed — 质量门审计 P1/P2 共 14 条（D06~D19）
 
 审计（19 条缺陷）中的 P0×3 与 D04/D05 已在上轮修复；本轮清掉剩余 14 条，每条都带最小复现测试。

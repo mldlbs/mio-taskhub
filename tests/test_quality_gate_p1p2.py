@@ -323,7 +323,11 @@ def test_d07_env_bypass_logged(monkeypatch, tmp_path):
     assert r.status_code == 200, r.text
     assert r.json()['gate_bypassed']['env_quality_gate_off'] is True
     evs = _events(tid, 'task_doc_gate_disabled')
-    assert len(evs) == 1 and evs[0]['payload']['env'] == 'MIO_DOC_QUALITY_GATE=0'
+    # 两个门各自留痕：质量门 env 全关一条 + 审批前查漏关卡（默认 warn/block）一条。
+    # 绝不要求只有一条——那会让新增门控的留痕被回归测试误判为 bug。
+    envs = [e['payload']['env'] for e in evs]
+    assert 'MIO_DOC_QUALITY_GATE=0' in envs
+    assert any(str(v).startswith('MIO_PREAPPROVAL_GAP_GATE=') for v in envs)
 
 
 def test_d19_force_bypass_records_blockers(tmp_path):

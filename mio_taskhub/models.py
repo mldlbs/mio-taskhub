@@ -11,6 +11,16 @@ from mio_taskhub.utils import _now
 def _uuid() -> str:
     return str(uuid.uuid4())[:8]
 
+
+def _uuid_full() -> str:
+    """审批查漏快照主键：完整 uuid（审计留痕，不用 8 位短 id）。"""
+    return str(uuid.uuid4())
+
+
+def _iso_now_str() -> str:
+    """审批查漏快照时间戳：ISO8601 字符串（规格 §2.7）。"""
+    return _now().isoformat()
+
 class TaskState(str, enum.Enum):
     QUEUED = "queued"
     CLAIMED = "claimed"
@@ -700,3 +710,23 @@ class Decision(SQLModel, table=True):
     source: str = ""                                 # 登记来源（agent 名 / "user"）
     created_at: datetime = Field(default_factory=_now, index=True)
     resolved_at: datetime | None = None
+
+
+class ApprovalGapSnapshot(SQLModel, table=True):
+    """审批前查漏快照（冷数据，每次查漏含失败都落一条）。
+
+    热数据放在 Task.doc_statuses[kind].gap_review（见 approval_gap.py）；
+    本表只做审计/面板历史，不参与任何门控判定。字段严格对应规格 §2.7。
+    """
+    __tablename__ = "approval_gap_snapshot"
+
+    id: str = Field(default_factory=_uuid_full, primary_key=True)
+    task_id: str = Field(index=True)
+    kind: str = Field(index=True)
+    content_sha: str = ""
+    verdict: str = "UNCOVERED"
+    items: dict = Field(default_factory=dict, sa_column=Column(JSON))
+    trigger: str = "manual"          # status_advance / stage_advance / manual
+    actor: str = ""
+    forced: bool = False
+    created_at: str = Field(default_factory=_iso_now_str, index=True)

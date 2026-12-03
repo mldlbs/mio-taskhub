@@ -1,11 +1,14 @@
 import contextlib
+import copy
+import json
 import mimetypes
 import os
 import pathlib
 import re
+import uuid
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from sqlmodel import Session, select
 
@@ -894,6 +897,278 @@ def _traceability_gate(t, kind, state, qgate_off, forced, restore):
     return check
 
 
+def _actor_of(request: Request) -> str:
+    """服务端注入的留痕身份：管理面凭据存在 → admin，降级态 → user。
+
+    不读 body：confirm/status 请求体里的 by/at/bound_sha 一律忽略（AC-4）。
+    凭据值本身不入库，只记身份类别，避免 token 泄漏到事件表。
+    """
+    if request is None:
+        return 'admin'
+    hdr = request.headers
+    if (hdr.get('x-taskhub-admin-token') or '').strip() or hdr.get('x-taskhub-admin') == '1':
+        return 'admin'
+    return 'user'
+
+
+def _gap_sig_names(fn) -> list[str]:
+    """核心引擎函数的位置参数名（用于兼容并行开发期间的两套调用契约）。"""
+    import inspect
+    try:
+        return [p.name for p in inspect.signature(fn).parameters.values()
+                if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)]
+    except (TypeError, ValueError):
+        return []
+
+
+def _gap_ensure_review(fn, statuses, kind, sha, raw):
+    names = _gap_sig_names(fn)
+    if names and names[0] in ('statuses', 'doc_statuses', 'task', 't'):
+        return fn(statuses, kind, sha)
+    return fn(raw, sha)
+
+
+def _gap_run_checks(fn, db, t, kind, docs, gr, sha):
+    names = _gap_sig_names(fn)
+    if len(names) >= 4 and 'sha' in names[3].lower():
+        return fn(db, t, kind, sha, docs)
+    if len(names) >= 4 and 'doc' in names[3].lower():
+        return fn(db, t, kind, docs, gr)
+    return fn(db, t, kind, docs, gr)
+
+
+def _gap_verdict(fn, items):
+    names = _gap_sig_names(fn)
+    if names and 'review' in names[0].lower() and 'item' not in names[0].lower():
+        return fn({'items': items})
+    return fn(items)
+
+
+def _gap_force_allowed(fn, items, verdict):
+    return fn(verdict, items) if len(_gap_sig_names(fn)) >= 2 else fn(items)
+
+
+def _gap_gate_mode(fn, t=None):
+    return fn(t) if _gap_sig_names(fn) else fn()
+
+
+def _flag_doc_statuses(t) -> None:
+    """嵌套 JSON 原地改写必须显式打脏标记，否则 SQLAlchemy 会漏掉 UPDATE。"""
+    from sqlalchemy.orm.attributes import flag_modified
+    flag_modified(t, 'doc_statuses')
+
+
+def _gap_merge_explicit(gr: dict, items: dict) -> dict:
+    """核心 run_checks 只回 state/机器判定；显式确认的四项证据从载体回填。
+
+    不回填会在下一轮把 CONFIRMED_CLEAN 误判成「证据不齐」而回落，导致确认永远失效。
+    """
+    stored = (gr or {}).get('items') or {}
+    for qid, it in (items or {}).items():
+        if it.get('kind') != 'explicit':
+            continue
+        prev = stored.get(qid) or {}
+        for f in ('by', 'at', 'bound_sha', 'scope', 'objection'):
+            if not it.get(f) and prev.get(f):
+                it[f] = prev[f]
+    return items
+
+
+def _gap_snapshot_write(db, t, kind, gr, items, trigger, actor, forced, verdict):
+    """落一条审批前查漏快照（§2.7）。返回 snapshot_id；模型缺失只留事件，不静默。"""
+    sid = str(uuid.uuid4())
+    try:
+        from mio_taskhub.models import ApprovalGapSnapshot
+        data = {
+            'id': sid, 'task_id': t.id, 'kind': kind,
+            'content_sha': gr.get('content_sha'), 'verdict': verdict,
+            'items': items, 'trigger': trigger, 'actor': actor or '',
+            'forced': bool(forced),
+            'created_at': datetime.now(timezone.utc).isoformat(),
+        }
+        col = getattr(getattr(ApprovalGapSnapshot, '__table__', None), 'c', {}).get('items')
+        if col is not None and 'JSON' not in str(getattr(col, 'type', '')).upper():
+            data['items'] = json.dumps(items, ensure_ascii=False)
+        row = ApprovalGapSnapshot()
+        for k, v in data.items():
+            if hasattr(ApprovalGapSnapshot, k):
+                setattr(row, k, v)
+        db.add(row)
+    except Exception as e:
+        emit_event(db, type='approval_gap_snapshot_failed', entity='task', entity_id=t.id,
+                   payload={'kind': kind, 'snapshot_id': sid,
+                            'reason': f'{type(e).__name__}: {str(e)[:200]}'})
+    return sid
+
+
+def _preapproval_gap_gate(db, t, kind, state, forced, restore, body,
+                          current_sha=None, *, trigger='status_advance', actor='admin') -> dict | None:
+    """审批前查漏关卡（§3.1 第 9 步）：review 只快照，approved 才硬拦。
+
+    所有 verdict != CLEARED 都落快照 + 事件；gate_mode()=off/warn、存量 legacy
+    只告警不拦。绕过一律写 forced_by/at/reason 并发事件，绝不静默。
+    """
+    from mio_taskhub.approval_gap import (
+        QIDS, HARD_QIDS, EXPLICIT_QIDS,
+        compute_sha, ensure_gap_review, run_checks, set_gap_actor,
+        derive_verdict, force_allowed, gate_mode,
+    )
+    if state not in ('review', 'approved'):
+        return None
+
+    payload = body or {}
+    # 必须深拷贝：ensure_gap_review 会就地改嵌套 gap_review，若直接改 ORM 已加载的
+    # 嵌套 dict，SQLAlchemy 的 JSON 列会误判「值没变」而不发 UPDATE（实测确认丢失）。
+    statuses = copy.deepcopy(getattr(t, 'doc_statuses', None) or {})
+    entry = statuses.get(kind) or {}
+    raw_gap = entry.get('gap_review')
+    legacy = not isinstance(raw_gap, dict) or not raw_gap
+    # gate_mode 会按「是否已有 gap_review」判存量；必须在写入载体之前取值。
+    mode = _gap_gate_mode(gate_mode, t) or 'block'
+    sha = current_sha if current_sha is not None else compute_sha(_doc_content_of(t, kind))
+    old_sha = (raw_gap or {}).get('content_sha') if isinstance(raw_gap, dict) else None
+
+    gr = _gap_ensure_review(ensure_gap_review, statuses, kind, sha,
+                            raw_gap if isinstance(raw_gap, dict) else None) or {}
+    drifted = bool(old_sha and sha and old_sha != sha)
+    if drifted:
+        emit_event(db, type='approval_gap_sha_drift_reset', entity='task', entity_id=t.id,
+                   payload={'kind': kind, 'old_sha': old_sha, 'new_sha': sha,
+                            'reset_items': [q for q, it in (gr.get('items') or {}).items()
+                                            if (it.get('state') or '') == 'UNCOVERED']})
+    # run_checks 从 t.doc_statuses 读已存确认；先把载体挂回去，首次/漂移后的初始化才可见。
+    entry['gap_review'] = gr
+    statuses[kind] = entry
+    t.doc_statuses = statuses
+
+    docs = {}
+    for k in DOC_KINDS:
+        c = _doc_content_of(t, k)
+        if c is not None:
+            docs[k] = c
+    # 自审自批判定在核心 run_checks 内完成（读此处注入的当前推进人），留痕在 item.evidence。
+    set_gap_actor(actor)
+    items = _gap_run_checks(run_checks, db, t, kind, docs, gr, sha) or {}
+    _gap_merge_explicit(gr, items)      # 核心只回机器判定，显式四项证据需从载体回填
+    denied = [q for q, it in items.items() if it.get('self_review_denied')]
+    if denied:
+        emit_event(db, type='approval_gap_self_review_denied', entity='task',
+                   entity_id=t.id, payload={'kind': kind, 'qids': denied, 'by': actor,
+                                            'hint': 'MIO_GAP_SELF_REVIEW=deny，该确认不计入有效证据'})
+    gr['items'] = items
+
+    verdict = _gap_verdict(derive_verdict, items)
+    allowed = _gap_force_allowed(force_allowed, items, verdict)
+    gr['verdict'] = verdict
+    gr['content_sha'] = sha
+    gr['checked_at'] = datetime.now(timezone.utc).isoformat()
+
+    blocking, uncovered, objected, objection_details = [], [], [], []
+    for qid in QIDS:
+        it = items.get(qid) or {}
+        typ = it.get('kind') or ('hard' if qid in HARD_QIDS
+                                 else 'explicit' if qid in EXPLICIT_QIDS else 'hint')
+        state_v = it.get('state') or 'UNCOVERED'
+        machine = it.get('machine_result') or 'N/A'
+        if typ == 'hard' and machine in ('FAIL', 'ERROR'):
+            blocking.append({
+                'qid': qid, 'type': 'hard', 'state': machine,
+                'machine_result': machine,
+                'g_ref': it.get('g_ref') or '', 'code_pos': it.get('code_pos') or '',
+                'reason': it.get('reason') or '', 'hint': it.get('hint') or '',
+                'evidence': it.get('evidence'),
+                'fact_conflict': bool(it.get('fact_conflict') or qid in ('Q2.1', 'Q2.4')),
+            })
+        if typ == 'explicit' and state_v == 'UNCOVERED':
+            uncovered.append(qid)
+        # hard 项机器 FAIL 时 core 也标 OBJECTED，那是「硬门控失败」不是人的异议；
+        # 只把显式异议列入 objected，避免计数重复与文案误导。
+        if typ == 'explicit' and state_v == 'OBJECTED':
+            objected.append(qid)
+            objection_details.append({'qid': qid, **(it.get('objection') or {})})
+
+    entry['gap_review'] = gr
+    statuses[kind] = entry
+    t.doc_statuses = statuses
+
+    snapshot_id = _gap_snapshot_write(db, t, kind, gr, items, trigger, actor, forced, verdict)
+    result = {
+        'verdict': verdict, 'blocking': blocking, 'uncovered': uncovered,
+        'objected': objected, 'snapshot_id': snapshot_id,
+        'force_allowed': allowed, 'mode': mode,
+    }
+
+    legacy_env = (os.environ.get('MIO_PREAPPROVAL_GAP_LEGACY') or '').strip().lower() in (
+        '1', 'true', 'yes', 'on')
+    disabled_env = None
+    if mode == 'off':
+        disabled_env = 'MIO_PREAPPROVAL_GAP_GATE=off'
+    elif legacy and legacy_env:
+        disabled_env = 'MIO_PREAPPROVAL_GAP_LEGACY=1'
+    elif mode == 'warn':
+        disabled_env = 'MIO_PREAPPROVAL_GAP_GATE=warn'
+    if disabled_env:
+        # 关闭/告警也落快照 + 事件（§6.2），响应带醒目告警，绝不静默。
+        emit_event(db, type='task_doc_gate_disabled', entity='task', entity_id=t.id,
+                   payload={'kind': kind, 'env': disabled_env,
+                            'verdict': verdict, 'snapshot_id': snapshot_id})
+        _flag_doc_statuses(t)
+        db.commit()
+        return {**result, 'warning': f'审批前查漏关卡未阻断（{disabled_env}），verdict={verdict}'}
+
+    if verdict != 'CLEARED':
+        emit_event(db, type='approval_gap_blocked', entity='task', entity_id=t.id,
+                   payload={'kind': kind, 'verdict': verdict, 'uncovered': uncovered,
+                            'objected': objected, 'blocking': blocking,
+                            'snapshot_id': snapshot_id})
+        hard_block = state == 'approved' and mode == 'block' and (not allowed or not forced)
+        if hard_block:
+            restore()
+            _flag_doc_statuses(t)
+            db.commit()          # 事件与快照必须与业务同事务落库后再抛 422
+            reason = str(payload.get('force_reason') or payload.get('note') or '')
+            message = (f"审批前查漏未通过：{len(uncovered)} 项未覆盖 / "
+                       f"{len(objected)} 项有异议 / {len(blocking)} 项硬门控失败")
+            if any(b.get('fact_conflict') for b in blocking):
+                message += '；此项为事实冲突，force=true 也不放行'
+            raise HTTPException(422, detail={
+                'code': 'GAP_GATE_BLOCKED',
+                'message': message,
+                'gate': 'preapproval_gap', 'task_id': t.id, 'kind': kind,
+                'target_state': state, 'content_sha': sha, 'verdict': verdict,
+                'blocking': blocking, 'uncovered': uncovered, 'objected': objected,
+                'objection_details': objection_details,
+                'force_allowed': allowed, 'snapshot_id': snapshot_id,
+                'hint': (reason or '逐条确认未覆盖项（POST /approval-gap/{kind}/confirm），'
+                         '或确需跳过带 force=true 并写 force_reason（事实冲突不可绕）'),
+            })
+        if forced and allowed:
+            reason = str(payload.get('force_reason') or payload.get('note') or 'force=true')
+            gr['forced'] = True
+            gr['forced_by'] = actor
+            gr['forced_at'] = datetime.now(timezone.utc).isoformat()
+            gr['forced_reason'] = reason
+            entry['gap_review'] = gr
+            statuses[kind] = entry
+            t.doc_statuses = statuses
+            result['forced'] = {'by': actor, 'reason': reason}
+            emit_event(db, type='task_doc_gate_forced', entity='task', entity_id=t.id,
+                       payload={'kind': kind,
+                                'qids': uncovered + objected + [b['qid'] for b in blocking],
+                                'by': actor, 'reason': reason})
+        _flag_doc_statuses(t)
+        db.commit()
+        return result
+
+    emit_event(db, type='approval_gap_cleared', entity='task', entity_id=t.id,
+               payload={'kind': kind, 'content_sha': sha,
+                        'items_confirmed': [q for q, it in items.items()
+                                            if it.get('state') == 'CONFIRMED_CLEAN']})
+    _flag_doc_statuses(t)
+    db.commit()
+    return result
+
+
 def _commit_status(db, t, statuses, kind, state, cur, body, forced, quality):
     """落状态 + 内容指纹 + 审计事件；D18 的 pre-push 读证依赖此处指纹。"""
     from datetime import datetime as _dt
@@ -903,16 +1178,28 @@ def _commit_status(db, t, statuses, kind, state, cur, body, forced, quality):
     content_sha = (_sha256(text.encode('utf-8')).hexdigest()
                    if text is not None else None)
     note = (body or {}).get('note') or ''
-    statuses[kind] = {'state': state, 'at': _dt.now(_tz.utc).isoformat(),
-                      'note': note, 'forced': forced or None,
-                      'quality_score': quality and quality['score'],
-                      'content_sha': content_sha}
+    # 关卡可能已把 gap_review 写进 t.doc_statuses 的新字典；调用方持有的 statuses
+    # 是旧引用，必须先同步，否则这一步会把三态载体整体覆盖掉（AC-16）。
+    live = getattr(t, 'doc_statuses', None)
+    if isinstance(live, dict) and live is not statuses:
+        statuses.clear()
+        statuses.update(copy.deepcopy(live))
+    entry = {'state': state, 'at': _dt.now(_tz.utc).isoformat(),
+             'note': note, 'forced': forced or None,
+             'quality_score': quality and quality['score'],
+             'content_sha': content_sha}
+    # 审批前查漏的三态载体必须随状态一起落库（不能在这一步被整体覆盖丢掉）
+    prev = statuses.get(kind) or {}
+    if isinstance(prev.get('gap_review'), dict):
+        entry['gap_review'] = prev['gap_review']
+    statuses[kind] = entry
     t.doc_statuses = statuses
     db.add(t)
     emit_event(db, type='task_doc_status', entity='task', entity_id=t.id,
                payload={'kind': kind, 'from': cur, 'to': state,
                         'note': note, 'forced': forced or None,
                         'quality_score': quality and quality['score']})
+    _flag_doc_statuses(t)
     db.commit()
 
 
@@ -937,7 +1224,8 @@ def _auto_extract_review_points(db, t, kind, state):
 
 
 @router.post('/{task_id}/doc/{kind}/status', dependencies=[Depends(require_admin)])
-def set_doc_status(task_id: str, kind: str, body: dict, db: Session = Depends(get_session)):
+def set_doc_status(task_id: str, kind: str, body: dict, request: Request,
+                   db: Session = Depends(get_session)):
     """推进文档生命周期状态（doc_lifecycle.py 状态机，严格向前，不允许回退）。
 
     body：`state`（必填）+ `note`（可选，如 ADR superseded 的替代编号）。
@@ -980,6 +1268,10 @@ def set_doc_status(task_id: str, kind: str, body: dict, db: Session = Depends(ge
 
     trace_check = _traceability_gate(t, kind, state, qgate_off, forced, _restore_info)
 
+    # 审批前查漏关卡（§3.1 第 9 步）：review 只落快照，approved 才可能硬拦。
+    gap_gate = _preapproval_gap_gate(db, t, kind, state, forced, _restore_info, body,
+                                     trigger='status_advance', actor=_actor_of(request))
+
     _commit_status(db, t, statuses, kind, state, cur, body, forced, quality)
 
     review_extract = _auto_extract_review_points(db, t, kind, state)
@@ -988,6 +1280,7 @@ def set_doc_status(task_id: str, kind: str, body: dict, db: Session = Depends(ge
             'quality': quality, 'review_extract': review_extract,
             'decision_consistency': decision_check,
             'traceability': trace_check,
+            'gap_gate': gap_gate,
             'gate_bypassed': {
                 'env_quality_gate_off': qgate_off,
                 'forced': forced,
@@ -1019,9 +1312,13 @@ def list_doc_statuses(task_id: str, db: Session = Depends(get_session)):
         lc = lifecycle_of(kind)
         if not lc:
             continue
-        cur = (statuses.get(kind) or {}).get('state')
+        entry = statuses.get(kind) or {}
+        cur = entry.get('state')
         out[kind] = {
+            # 审批前查漏载体随状态总览一起返回（面板红点/force 留痕都要能读到）
+            'gap_review': entry.get('gap_review'),
             'state': cur,
+            'content_sha': entry.get('content_sha'),
             'at': (statuses.get(kind) or {}).get('at'),
             'note': (statuses.get(kind) or {}).get('note') or '',
             'states': list(lc['states']),
