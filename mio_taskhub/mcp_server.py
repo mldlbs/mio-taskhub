@@ -150,12 +150,28 @@ def _fmt(data: dict, pretty: bool = True) -> str:
     return json.dumps(data, ensure_ascii=False, indent=2 if pretty else None)
 
 
-def _tool(name: str, title: str, method: str, path: str, read_only: bool, destructive: bool, desc: str):
-    """返回一个 @mcp.tool() 装饰器，附带 annotations 和描述。"""
+def _tool(
+    name: str,
+    title: str,
+    method: str,
+    path: str,
+    read_only: bool,
+    destructive: bool,
+    desc: str,
+    idempotent: bool | None = None,
+):
+    """返回带有保守、显式副作用语义的 MCP 工具装饰器。
+
+    只读工具默认幂等；写工具默认非幂等。写工具只有在端点行为经过验证、
+    相同参数重复调用不会产生额外副作用时，才允许显式传 idempotent=True。
+    不根据 HTTP 方法推断：例如 POST /agents/register 会重复写审计事件，
+    POST /agents/heartbeat 会刷新时间戳，都不能声明为严格幂等。
+    """
+    idempotent_hint = read_only if idempotent is None else idempotent
     annotations = {
         "readOnlyHint": read_only,
         "destructiveHint": destructive,
-        "idempotentHint": True,
+        "idempotentHint": idempotent_hint,
         "openWorldHint": False,
     }
     def decorator(func):
