@@ -39,6 +39,14 @@ def test_write_tools_are_not_claimed_idempotent_by_default():
         assert _annotation_value(tools[name], "idempotentHint") is False, name
 
 
+def test_read_document_is_not_advertised_as_read_only_or_idempotent():
+    tool = mcp_server.mcp._tool_manager._tools["taskhub_read_document"]
+
+    # Supplying run_id records ReadEvidence, so this tool has a stateful mode.
+    assert _annotation_value(tool, "readOnlyHint") is False
+    assert _annotation_value(tool, "idempotentHint") is False
+
+
 def test_known_non_idempotent_write_tools_have_false_hint():
     tools = mcp_server.mcp._tool_manager._tools
     known_writes = (
