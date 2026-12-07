@@ -32,6 +32,9 @@ jobs:
 
       - name: Run real-service E2E tests
         shell: bash
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
         run: |
           # Explicitly clear pyproject's default -m 'not e2e' so this job
           # runs only the real uvicorn subprocess tests.
