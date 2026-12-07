@@ -429,7 +429,7 @@ async def taskhub_list_documents(
     return _fmt(await _request("GET", f"/tasks/{task_id}/documents"))
 
 
-@_tool(name="taskhub_read_document", title="按类型读取任务文档", method="GET", path="/tasks/{task_id}/doc", read_only=True, destructive=False, desc="按 kind 读取任务文档正文（全部类型：spec/plan/review/requirement/test/architecture/api/readme/changelog）。**传 run_id（来自 taskhub_claim）会记录 ReadEvidence**——submit_result 成功路径要求 required_reads 全部有 evidence，缺失/版本变更会 422。因此领任务后写码前，务必带 run_id 读取 required_reads 中的 spec/api/requirement。")
+@_tool(name="taskhub_read_document", title="按类型读取任务文档", method="GET", path="/tasks/{task_id}/doc", read_only=False, destructive=False, desc="按 kind 读取任务文档正文（全部类型：spec/plan/review/requirement/test/architecture/api/readme/changelog）。**传 run_id（来自 taskhub_claim）会记录 ReadEvidence**——submit_result 成功路径要求 required_reads 全部有 evidence，缺失/版本变更会 422。因此领任务后写码前，务必带 run_id 读取 required_reads 中的 spec/api/requirement。")
 async def taskhub_read_document(
     task_id: str = Field(description="任务唯一标识", min_length=1),
     kind: str = Field(description="文档类型：spec/plan/review/requirement/test/architecture/api/readme/changelog"),
