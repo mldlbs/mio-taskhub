@@ -1,0 +1,53 @@
+name: Real-service E2E
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+permissions:
+  contents: read
+
+jobs:
+  real-service-e2e:
+    name: Real uvicorn HTTP + concurrency E2E
+    runs-on: windows-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install project and test dependencies
+        shell: bash
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Run real-service E2E tests
+        shell: bash
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        run: |
+          # Explicitly clear pyproject's default -m 'not e2e' so this job
+          # runs only the real uvicorn subprocess tests.
+          python -m pytest -o addopts= -m e2e tests/test_e2e_real_service.py -v --tb=short \
+            --junitxml="${{ runner.temp }}/e2e-results.xml"
+
+      - name: Upload E2E evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: real-service-e2e-evidence
+          path: |
+            ${{ runner.temp }}/e2e-results.xml
+            ${{ runner.temp }}/mio_e2e_baseline.json
+          if-no-files-found: warn
+          retention-days: 14
