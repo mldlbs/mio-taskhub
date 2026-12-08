@@ -1425,6 +1425,12 @@ input, textarea, select { font-family: inherit; }
   to { transform: translateX(0); opacity: 1; }
 }
 .drawer__head { display: flex; align-items: flex-start; gap: 12px; }
+/* 标题区撑开，操作组靠右：旧规则把 margin-left:auto 给了 .modal__close，
+   但 × 已被包进 .drawer__head-actions，auto 落在组内而非组上，
+   导致「评审会 + ×」紧贴标题飘在中间。这里让组本身右对齐。 */
+.drawer__head > div:first-child { flex: 1; min-width: 0; }
+.drawer__head .drawer__head-actions { flex: none; margin-left: auto; align-self: flex-start; }
+.drawer__head .modal__close { flex: none; margin-left: 0; }
 .drawer__head h2 {
   margin: 10px 0 0;
   font-size: 18px;
@@ -1433,7 +1439,7 @@ input, textarea, select { font-family: inherit; }
   letter-spacing: -0.01em;
   overflow-wrap: anywhere;
 }
-.drawer__head .modal__close { flex: none; margin-left: auto; }
+/* 旧规则已上移到 .drawer__head 块统一处理，此处不再重复定义 modal__close */
 .drawer__meta {
   display: grid;
   grid-template-columns: 1fr 1fr;
