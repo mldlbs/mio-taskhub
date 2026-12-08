@@ -58,6 +58,10 @@ def set_llm_enhancer(fn):
 router = APIRouter(prefix="/reviews", tags=["reviews"])
 
 EXTRACT_KINDS = ("requirement", "spec", "api", "decision")
+# 默认只提取三类实质文档：decision 是裁决汇总（多为已裁决项），默认不进待拍板池。
+EXTRACT_DEFAULT_KINDS = ("requirement", "spec", "api")
+# 决策焦点模式：只保留带开放语义的决策点，章节陈述（section_gap）不进待拍板池。
+DECISION_FOCUS = True
 POINT_STATUSES = ("candidate", "shortlisted", "discussing", "resolved",
                   "rejected", "deferred")
 POINT_KINDS = ("section_gap", "fr_contract", "api_contract", "data_rule",
@@ -168,17 +172,34 @@ def _cluster_id(dedup_key: str, seq_by_key: dict) -> str:
     return seq_by_key[dedup_key]
 
 
+# 强制入会只针对「真正需要拍板」的点。risk=high 单条件已废弃：
+# 章节陈述（section_gap）常被判 high，强制入会会把 600 条噪音推给用户。
+# 现在要求：kind 属于决策焦点集合，且命中跨文档冲突 / 前提缺样本 / 未决语义。
+_FORCE_KINDS = frozenset({
+    'decision_point', 'nfr', 'risk_assumption', 'scope_boundary',
+    'error_contract', 'idempotency', 'compat', 'premise', 'risk',
+})
+_UNSETTLED_RE = re.compile(
+    r'待确认|待定|暂定|未定|无源|无数据源|未定稿|待用户|待补|暂缓|'
+    r'待建立|待抽检|待核实|需.{0,4}确认|来源未|不处处成立|未抽样|'
+    r'未核查|未率定|不可控|长期无源|冲突|是否'
+)
+
+
 def _force_shortlist(p: ReviewPoint, kind_conflicts: set) -> tuple[bool, str]:
     """FR-6 强制入会判定，返回 (是否强制, 原因)。
 
-    三条件满足任一即强制：risk=high / 跨文档同簇冲突 / premise 无样本量说明。
+    条件（需先属于决策焦点 kind）：跨文档同簇冲突 / premise 无样本量 / 未决语义。
+    risk=high 不再单独触发强制。
     """
-    if p.risk_level == 'high':
-        return True, '高风险'
+    if p.kind not in _FORCE_KINDS:
+        return False, ''
     if p.cluster_id and p.cluster_id in kind_conflicts:
         return True, '跨文档同簇冲突'
     if p.kind == 'premise' and not re.search(r'样本|样本量|sample|n\s*=', p.claim + p.quote, re.I):
         return True, '前提缺样本量说明'
+    if _UNSETTLED_RE.search('%s %s' % (p.claim or '', p.quote or '')):
+        return True, '未决语义待拍板'
     return False, ''
 
 
@@ -301,12 +322,36 @@ def _brief_options(p: ReviewPoint, topic: str) -> list:
             {'label': f'延后「{topic}」到下一轮', 'note': '本轮不定，明确下一轮时间与责任人'},
             {'label': f'指定责任人后再定「{topic}」', 'note': '先补依据，由责任人给出最终口径'},
         ]
-    if p.kind == 'error_contract':
-        return [
+    # 按 kind 给差异化选项：每类回答该类真正要定的问题，不用通用三选一套所有点。
+    by_kind = {
+        'error_contract': [
             {'label': f'与调用方对齐「{topic}」后定稿', 'note': '确认调用方错误分支按此口径实现'},
             {'label': f'调整「{topic}」口径再定稿', 'note': '修改错误码/处理方式并同步调用方'},
             {'label': f'暂缓「{topic}」', 'note': '本轮不定，待联调确认后再拍板'},
-        ]
+        ],
+        'nfr': [
+            {'label': f'采纳「{topic}」并设为验收门槛', 'note': '确认规模/时延口径后写入测试通过线'},
+            {'label': f'按现网量级重定「{topic}」', 'note': '先核对现网规模，再改指标与验收数字'},
+            {'label': f'暂不设「{topic}」门槛', 'note': '仅记录耗时/指标，不作为通过失败条件'},
+        ],
+        'risk_assumption': [
+            {'label': f'确认「{topic}」并指定处理人', 'note': '明确口径、责任人与完成时间，回填文档'},
+            {'label': f'降级「{topic}」为已知风险', 'note': '本期不处理，记录在风险表并标注影响'},
+            {'label': f'暂缓「{topic}」', 'note': '本轮不定，待数据/上游确认后再拍板'},
+        ],
+        'scope_boundary': [
+            {'label': f'按当前边界定稿「{topic}」', 'note': '采纳文档现有范围，写入验收'},
+            {'label': f'收窄/扩展「{topic}」边界', 'note': '明确本期做与不做，更新范围与非目标'},
+            {'label': f'暂缓「{topic}」边界', 'note': '本轮不定，留待下一轮确认'},
+        ],
+        'decision_point': [
+            {'label': f'现在就定「{topic}」', 'note': '本轮给出结论并写入原文档'},
+            {'label': f'延后「{topic}」到下一轮', 'note': '本轮不定，明确下一轮时间与责任人'},
+            {'label': f'指定责任人后再定「{topic}」', 'note': '先补依据，由责任人给出最终口径'},
+        ],
+    }
+    if p.kind in by_kind:
+        return by_kind[p.kind]
     return [
         {'label': f'按当前口径定稿「{topic}」', 'note': '采纳文档现有写法，直接写入验收/契约'},
         {'label': f'补充边界后采纳「{topic}」', 'note': f'先明确{topic}的边界或依据，再定稿'},
@@ -394,24 +439,35 @@ def _extract_kinds_and_gate(t: Task, body: dict) -> list:
     """校验 kinds 参数并跑文档质量门，返回合法 kinds。"""
     kinds = body.get('kinds')
     if kinds is None:
-        kinds = list(EXTRACT_KINDS)
+        kinds = list(EXTRACT_DEFAULT_KINDS)
     if not isinstance(kinds, list) or not kinds:
         _err(422, 'kinds 必须是非空数组。你要做的是：传 ["requirement","spec","api","decision"] 的子集')
     for k in kinds:
         if k not in EXTRACT_KINDS:
             _err(422, f'kinds 含不支持类型「{k}」。你要做的是：只看 requirement/spec/api/decision 四类文档')
 
-    # 质量门：errors>0 或分数<80 → 409（契约 §18.1）
-    for k in kinds:
+    # 质量门：注册文档 errors>0 或分数<80 → 409；未注册/空文档跳过并告警，不再整体拦截。
+    # 理由：decision 等可选 kind 缺失不应阻断对已就绪文档的提取。
+    skipped = []
+    for k in list(kinds):
         content, _, _ = _doc_content(t, k)
+        if not content.strip():
+            skipped.append(k)
+            continue
         q = check_content(k, content or None)
         if q and (q.get('errors') or q.get('score', 100) < 80):
             _err(409, f'文档 {k} 质量门未过（errors={len(q.get("errors") or [])}，'
                       f'score={q.get("score")}）。你要做的是：先修文档质量再提取')
-    return kinds
+    if skipped:
+        # 全跳过 = 无文档可提取，直接报错；部分跳过 = 记录到事件，返回时带 warnings
+        if len(skipped) == len(kinds):
+            _err(422, '所选文档均未写入或不存在：%s。你要做的是：先写入至少一份文档再提取'
+                 % ', '.join(skipped))
+        kinds = [k for k in kinds if k not in skipped]
+    return kinds, skipped
 
 
-def _collect_candidates(t: Task, kinds: list, db: Session):
+def _collect_candidates(t: Task, kinds: list, db: Session, decision_focus: bool = False):
     """收集本批候选点，返回 (candidates, skipped, versions, rule_judged, cluster_claims)。"""
     # 全局 seq（跨文档连续，避免 RP-id 撞 (task_id,seq) 唯一约束）
     max_seq = db.exec(select(ReviewPoint.seq).where(ReviewPoint.task_id == t.id)
@@ -437,7 +493,8 @@ def _collect_candidates(t: Task, kinds: list, db: Session):
             continue
         ver = document_version(content)
         versions[k] = ver
-        pts, _stats = extract_review_points(content, t.id, kind=k)
+        pts, _stats = extract_review_points(content, t.id, kind=k,
+                                            decision_focus=decision_focus)
         for p in pts:
             dkey = p['dedup_key']
             exists = db.exec(select(ReviewPoint).where(
@@ -472,8 +529,9 @@ def extract_points(body: dict, db: Session = Depends(get_session)):
     if not task_id:
         _err(422, 'task_id 必填。你要做的是：传任务 ID，如 "a20f3f9f"')
     t = _task_or_404(task_id, db)
-    kinds = _extract_kinds_and_gate(t, body)
-    candidates, skipped, versions, rule_judged, cluster_claims = _collect_candidates(t, kinds, db)
+    kinds, skipped_kinds = _extract_kinds_and_gate(t, body)
+    candidates, skipped, versions, rule_judged, cluster_claims = _collect_candidates(
+        t, kinds, db, decision_focus=bool(body.get('decision_focus', DECISION_FOCUS)))
 
     # FR-3：LLM 增强（默认无 enhancer → 直接降级；不增删点，删点指令被忽略）
     llm_applied, degraded = 0, None
@@ -533,6 +591,8 @@ def extract_points(body: dict, db: Session = Depends(get_session)):
         'points': [_serialize_point(p) for p in out_points],
         'skipped': skipped,
         'forced': len(forced),
+        'warnings': ['文档未写入或不存在，已跳过：%s' % k for k in skipped_kinds],
+        'decision_focus': bool(body.get('decision_focus', DECISION_FOCUS)),
         'llm': {'applied': llm_applied, 'degraded': degraded},
     }
 

@@ -182,13 +182,53 @@ def _pave_section(body, anchor, limit=None):
     return out
 
 
-def extract_review_points(content: str, task_id: str, kind: str | None = None):
+# 决策焦点模式：只保留真正需要拍板的开放项，章节陈述不进待拍板池。
+# section_gap 是「按章节机械铺出来的陈述」，不是待决事项（实测占 53%）；
+# 开放语义命中才留下，避免把 600 条噪音推给用户逐条圈定。
+DECISION_FOCUS_KINDS = frozenset({
+    'decision_point', 'nfr', 'risk_assumption', 'scope_boundary',
+    'error_contract', 'idempotency', 'compat', 'premise', 'risk',
+    'fr_contract', 'api_contract', 'data_rule', 'acceptance', 'functional',
+})
+# 明确已裁决/纯事实陈述，即使 kind 命中也不进决策焦点池
+_SETTLED_RE = re.compile(
+    r'已裁决|已关闭|已解除|已定稿|已纠正|已按|裁决闭环|原口径作废|'
+    r'变更记录|版本号|最后更新|文档版本'
+)
+# 开放（未决）语义：命中才说明这条需要人拍板
+_OPEN_RE = re.compile(
+    r'待确认|待定|暂定|未定|无源|无数据源|未定稿|待用户|待补|暂缓|'
+    r'待建立|待抽检|待核实|需.{0,4}确认|来源未|不处处成立|未抽样|'
+    r'未核查|未验证|未率定|不可控|长期无源|否决|冲突|要不要|是否'
+)
+
+
+def _decision_focus_keep(claim: str, quote: str, kind: str) -> bool:
+    """决策焦点模式下是否保留该点。
+
+    所有类型（含契约类与 section_gap 章节陈述）都必须命中开放语义才保留，
+    且排除已裁决/纯事实陈述。理由：实测契约类默认全保留会把 203 条纯 FR
+    规格行灌进待拍板池，用户逐条圈定不可操作。
+    """
+    if kind not in DECISION_FOCUS_KINDS:
+        return False
+    text = '%s %s' % (claim or '', quote or '')
+    if _SETTLED_RE.search(text):
+        return False
+    return bool(_OPEN_RE.search(text))
+
+
+def extract_review_points(content: str, task_id: str, kind: str | None = None,
+                          decision_focus: bool = False):
     """按文档结构铺评审点。
 
     返回 (points, stats)。points 每项含：
     id / kind / risk / section / anchor / claim / quote /
     dedup_key / origin=rule / status=candidate。
     stats 含 dup / sections（章节铺点统计）。
+
+    decision_focus=True 时只保留带开放语义的决策点（章节陈述不进池），
+    供研发评审会「待拍板清单」使用；默认 False 保持全量铺点（H5 回放口径）。
     """
     sections = _sections_of(content)
     prefix = task8_of(task_id)
@@ -214,10 +254,17 @@ def extract_review_points(content: str, task_id: str, kind: str | None = None):
                 dup_count += 1
                 continue
             seen.add(key)
+            # 决策焦点模式把 anchor（含 H3/H4 标题）纳入分类，避免
+            # 「待确认项」小节的行因只看 H2 标题被误判成 section_gap。
+            infer_title = (title + ' ' + anchor) if decision_focus else title
+            p_kind = infer_kind(claim, infer_title)
+            if decision_focus and not _decision_focus_keep(claim, quote, p_kind):
+                dup_count += 1
+                continue
             seq += 1
             points.append({
                 'id': 'RP-%s-%02d' % (prefix, seq),
-                'kind': infer_kind(claim, title),
+                'kind': p_kind,
                 'risk': infer_risk(claim, title),
                 'section': title,
                 'anchor': anchor,
