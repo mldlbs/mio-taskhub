@@ -200,6 +200,33 @@ def gap_review_default() -> dict:
     }
 
 
+def _ensure_gr_schema(gr: dict, default: dict) -> None:
+    """就地补齐 gap_review 顶层字段与 29 条 item 的缺失字段。"""
+    for key, val in default.items():
+        if key not in gr:
+            gr[key] = val
+    if not isinstance(gr.get('items'), dict):
+        gr['items'] = default['items']
+        return
+    for qid, item_default in default['items'].items():
+        cur = gr['items'].get(qid)
+        if not isinstance(cur, dict):
+            gr['items'][qid] = dict(item_default)
+            continue
+        for k, v in item_default.items():
+            if k not in cur:
+                cur[k] = v
+
+
+def _clear_item_proof(item: dict) -> None:
+    """清掉四项证据；显式确认的证据一旦 sha 漂移即失效。"""
+    item['state'] = 'UNCOVERED'
+    item['by'] = None
+    item['at'] = None
+    item['bound_sha'] = None
+    item['scope'] = None
+
+
 def ensure_gap_review(statuses: dict, kind: str, current_sha: str | None) -> dict:
     """就地补 schema 缺字段；首次初始化、sha 漂移时回落显式确认。
 
@@ -218,43 +245,21 @@ def ensure_gap_review(statuses: dict, kind: str, current_sha: str | None) -> dic
         gr = gap_review_default()
         entry['gap_review'] = gr
 
-    default = gap_review_default()
-    for key, val in default.items():
-        if key not in gr:
-            gr[key] = val
-    if not isinstance(gr.get('items'), dict):
-        gr['items'] = default['items']
-    else:
-        for qid, item_default in default['items'].items():
-            cur = gr['items'].get(qid)
-            if not isinstance(cur, dict):
-                gr['items'][qid] = dict(item_default)
-            else:
-                for k, v in item_default.items():
-                    if k not in cur:
-                        cur[k] = v
+    _ensure_gr_schema(gr, gap_review_default())
 
     old_sha = gr.get('content_sha')
     if old_sha is None:
         # 首次初始化：全部 items UNCOVERED（沉默不等于同意，存量也不豁免）
         for item in gr['items'].values():
-            item['state'] = 'UNCOVERED'
-            item['by'] = None
-            item['at'] = None
-            item['bound_sha'] = None
-            item['scope'] = None
-        gr['content_sha'] = current_sha
-        gr['verdict'] = 'UNCOVERED'
+            _clear_item_proof(item)
     elif old_sha != current_sha:
         for item in gr['items'].values():
             if item.get('state') == 'CONFIRMED_CLEAN':
-                item['state'] = 'UNCOVERED'
-                item['by'] = None
-                item['at'] = None
-                item['bound_sha'] = None
-                item['scope'] = None
-        gr['content_sha'] = current_sha
-        gr['verdict'] = 'UNCOVERED'
+                _clear_item_proof(item)
+    else:
+        return gr
+    gr['content_sha'] = current_sha
+    gr['verdict'] = 'UNCOVERED'
     return gr
 
 
@@ -263,7 +268,7 @@ def _try(fn):
     """执行一次检查器；返回 (值, 错误文本)。异常一律被吞成错误文本。"""
     try:
         return fn(), None
-    except Exception as e:  # noqa: BLE001 - fail-closed：任何异常都不能算通过
+    except Exception as e:
         return None, f'{type(e).__name__}: {str(e)[:200]}'
 
 
@@ -312,13 +317,13 @@ def _all_doc_contents(t) -> dict[str, str]:
     """snapshot_payload 内部组装 docs；读取失败的类型直接跳过。"""
     try:
         from mio_taskhub.api.task_documents import _doc_content_of
-    except Exception:  # noqa: BLE001
+    except Exception:
         return {}
     out: dict[str, str] = {}
     for k in ('requirement', 'spec', 'api', 'decision', 'test', 'plan'):
         try:
             text = _doc_content_of(t, k)
-        except Exception:  # noqa: BLE001
+        except Exception:
             continue
         if text is not None:
             out[k] = text
@@ -338,7 +343,7 @@ def _stage_gate_integration() -> tuple[bool, str]:
          确实引用了该函数——防止「只定义不调用」的假接入。
     """
     try:
-        import mio_taskhub.api.task_stages as ts  # noqa: PLC0415
+        import mio_taskhub.api.task_stages as ts
 
         if getattr(ts, '_preapproval_stage_gate', None) is None:
             return False, 'task_stages 模块无 _preapproval_stage_gate，阶段推进可绕过'
@@ -357,7 +362,7 @@ def _stage_gate_integration() -> tuple[bool, str]:
             if '_preapproval_stage_gate' not in _names(fn.__code__):
                 return False, f'{entry} 未调用 _preapproval_stage_gate，阶段推进可绕过'
         return True, 'advance_stage/move_to_stage 均调用 _preapproval_stage_gate（运行时校验）'
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         # fail-closed：检查器自身异常不得算通过（对齐 Q7.1/Q7.2）
         return False, f'无法判定阶段关卡接入：{type(e).__name__}: {str(e)[:120]}'
 
@@ -371,14 +376,14 @@ def _git_branch(ws: str) -> str | None:
             ['git', 'rev-parse', '--abbrev-ref', 'HEAD'],
             cwd=ws, capture_output=True, text=True, timeout=3, check=False,
         )
-    except Exception:  # noqa: BLE001
+    except Exception:
         return None
     if cp.returncode != 0:
         return None
     return (cp.stdout or '').strip() or None
 
 
-def run_checks(db, t, kind: str, current_sha: str | None, docs: dict[str, str]) -> dict[str, dict]:
+def run_checks(db, t, kind: str, current_sha: str | None, docs: dict[str, str]) -> dict[str, dict]:  # noqa: C901, PLR0912, PLR0915
     """执行 29 条规则。hard 项 machine_result ∈ PASS/FAIL/ERROR；explicit/hint 为 N/A。
 
     返回结构与规格 §5.4 的 items 对齐；额外字段 self_review_denied 仅用于自审自批。
@@ -396,8 +401,7 @@ def run_checks(db, t, kind: str, current_sha: str | None, docs: dict[str, str]) 
     # ── 共享上下文：每条检查器独立 try/except ────────────────────────────
     from sqlmodel import select
 
-    from mio_taskhub.doc_quality import (check_decision_consistency,
-                                         decision_table, traceability)
+    from mio_taskhub.doc_quality import check_decision_consistency, decision_table, traceability
     from mio_taskhub.models import Decision, Discussion, ReadEvidence, Subtask, SubtaskStatus, Task
 
     trace, err = _try(lambda: traceability(docs.get('requirement'), docs.get('test')))
@@ -562,7 +566,7 @@ def run_checks(db, t, kind: str, current_sha: str | None, docs: dict[str, str]) 
             raw_fp = file_fingerprint(resolve_doc_path(t, k))
             try:
                 text_sha = compute_sha(_doc_content_of(t, k))
-            except Exception:  # noqa: BLE001
+            except Exception:
                 text_sha = None
             text_fp = f'sha256:{text_sha}' if text_sha else ''
             if not raw_fp and not text_fp:
@@ -603,7 +607,7 @@ def run_checks(db, t, kind: str, current_sha: str | None, docs: dict[str, str]) 
         # 即视为「指纹已校验」。漂移回落由 Q1/Q3 等重跑 + explicit UNCOVERED 负责，
         # 不应把可预期的文档改动升级成 HARD_FAIL。
         gr_sha = gr.get('content_sha')
-        if not (gr_sha == current_sha or stored_sha == current_sha):
+        if current_sha not in (gr_sha, stored_sha):
             bad.append(f'doc_statuses[{kind}].content_sha={stored_sha!r}、'
                        f'gap_review.content_sha={gr_sha!r} 均未绑定当前指纹={current_sha!r}')
         if _env_flag('MIO_DOC_GATE_ALLOW_NO_HUB') or _env_flag('MIO_ALLOW_FORCED_DOC'):
@@ -745,8 +749,7 @@ def run_checks(db, t, kind: str, current_sha: str | None, docs: dict[str, str]) 
         items['Q4.3'] = _hard('Q4.3', False, None, '依赖复查检查器异常（fail-closed）', error=True)
     else:
         dead = [f'{did}:{state}/{stage}' for did, state, stage in dep_states
-                if state in ('cancelled', 'failed') or stage == 'cancelled'
-                or state == 'missing' or state == 'invalid']
+                if state in ('cancelled', 'failed', 'missing', 'invalid') or stage == 'cancelled']
         if dead:
             items['Q4.3'] = _hard('Q4.3', False, f'死亡依赖={dead}',
                                   '审批关卡复查发现前置 cancelled/failed/dead → FAIL')
@@ -945,7 +948,7 @@ def force_allowed(verdict: str, items: dict[str, dict]) -> bool:
     for qid in _NON_FORCEABLE_QIDS:
         if (items.get(qid) or {}).get('machine_result') in ('FAIL', 'ERROR'):
             return False
-    for qid, it in items.items():
+    for _qid, it in items.items():
         if (it or {}).get('kind') == 'hard' and (it or {}).get('machine_result') in ('FAIL', 'ERROR'):
             return False
     return verdict in ('UNCOVERED', 'OBJECTED')

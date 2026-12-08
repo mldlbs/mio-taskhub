@@ -149,8 +149,12 @@ def _preapproval_stage_gate(db: Session, t: Task, dst: TaskStage,
     from datetime import datetime, timezone
 
     from mio_taskhub.approval_gap import (
-        compute_sha, derive_verdict, ensure_gap_review, force_allowed,
-        gate_mode, run_checks,
+        compute_sha,
+        derive_verdict,
+        ensure_gap_review,
+        force_allowed,
+        gate_mode,
+        run_checks,
     )
     from mio_taskhub.read_evidence import resolve_doc_path
 

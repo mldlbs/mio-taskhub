@@ -8,7 +8,6 @@
 """
 from __future__ import annotations
 
-import hashlib
 from datetime import datetime, timezone
 
 import pytest
@@ -427,7 +426,7 @@ def test_ac1_all_explicit_uncovered_blocks(client, tmp_path):
     r = _approve(client, tid)
     d = _detail_of(r)
     _assert_gap_block(d, verdict='UNCOVERED', force_allowed=True)
-    assert EXPLICIT_QID_SET <= set(d['uncovered'])
+    assert set(d['uncovered']) >= EXPLICIT_QID_SET
 
 
 def test_ac2_sha_drift_resets_confirmation(client, tmp_path):
@@ -758,7 +757,7 @@ def test_ac19_legacy_without_gap_review_is_not_exempt(client, tmp_path):
     r = _approve(client, tid)
     d = _detail_of(r)
     _assert_gap_block(d, verdict='UNCOVERED', force_allowed=True)
-    assert EXPLICIT_QID_SET <= set(d['uncovered'])
+    assert set(d['uncovered']) >= EXPLICIT_QID_SET
 
 
 def test_ac20_all_clear_returns_200(client, tmp_path):
@@ -788,7 +787,7 @@ def test_ac21_self_review_deny_invalidates_confirmation(client, tmp_path, monkey
     r = _approve(client, tid)
     d = _detail_of(r)
     _assert_gap_block(d, verdict='UNCOVERED', force_allowed=True)
-    assert EXPLICIT_QID_SET <= set(d['uncovered'])
+    assert set(d['uncovered']) >= EXPLICIT_QID_SET
     evs = _events(client, tid, 'approval_gap_self_review_denied')
     assert evs and set(evs[-1]['payload']['qids']) == EXPLICIT_QID_SET
     snap = _snapshot(client, tid)

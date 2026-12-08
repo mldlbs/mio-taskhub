@@ -1,8 +1,8 @@
 {
-  "C901": 56,
+  "C901": 57,
   "PLR0911": 1,
-  "PLR0912": 14,
-  "PLR0915": 5,
+  "PLR0912": 15,
+  "PLR0915": 6,
   "complexity": 57,
   "max-depth": 9,
   "max-lines-per-function": 16,

@@ -7,7 +7,7 @@
 | 维度 | 现状 |
 |------|------|
 | 版本 | v0.9.0 |
-| 后端 | Python ≥3.10 · FastAPI + SQLModel / SQLite(WAL) · 76 模块 / 41,368 行 |
+| 后端 | Python ≥3.10 · FastAPI + SQLModel / SQLite(WAL) · 76 模块 / 41,399 行 |
 | 对外能力 | **200 个 REST 端点** · **63 个 MCP 工具** · WebSocket 实时广播 · React Web UI |
 | 任务文档 | **22 类文档 kind** · **7 件套文档链** · **9 类生命周期状态机** · 质量 lint + 状态门控 + 修订指令 |
 | 前端 | React 18 + Vite 5 · 58 文件 / 14,568 行 · 10 个视图 |

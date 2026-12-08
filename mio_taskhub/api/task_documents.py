@@ -1001,6 +1001,43 @@ def _gap_snapshot_write(db, t, kind, gr, items, trigger, actor, forced, verdict)
     return sid
 
 
+def _classify_gap_items(items, qids, hard_qids, explicit_qids):
+    """把 29 条机器判定拆成阻断/未覆盖/异议三组；硬 FAIL 不重复计入人的异议。"""
+    blocking, uncovered, objected, objection_details = [], [], [], []
+    for qid in qids:
+        it = items.get(qid) or {}
+        typ = it.get('kind') or ('hard' if qid in hard_qids
+                                 else 'explicit' if qid in explicit_qids else 'hint')
+        state_v = it.get('state') or 'UNCOVERED'
+        machine = it.get('machine_result') or 'N/A'
+        if typ == 'hard' and machine in ('FAIL', 'ERROR'):
+            blocking.append({
+                'qid': qid, 'type': 'hard', 'state': machine,
+                'machine_result': machine,
+                'g_ref': it.get('g_ref') or '', 'code_pos': it.get('code_pos') or '',
+                'reason': it.get('reason') or '', 'hint': it.get('hint') or '',
+                'evidence': it.get('evidence'),
+                'fact_conflict': bool(it.get('fact_conflict') or qid in ('Q2.1', 'Q2.4')),
+            })
+        if typ == 'explicit' and state_v == 'UNCOVERED':
+            uncovered.append(qid)
+        if typ == 'explicit' and state_v == 'OBJECTED':
+            objected.append(qid)
+            objection_details.append({'qid': qid, **(it.get('objection') or {})})
+    return blocking, uncovered, objected, objection_details
+
+
+def _gap_disabled_env(mode: str, legacy: bool, legacy_env: bool) -> str | None:
+    """关卡关闭/告警/存量豁免的环境变量标识；None 表示实际阻断。"""
+    if mode == 'off':
+        return 'MIO_PREAPPROVAL_GAP_GATE=off'
+    if legacy and legacy_env:
+        return 'MIO_PREAPPROVAL_GAP_LEGACY=1'
+    if mode == 'warn':
+        return 'MIO_PREAPPROVAL_GAP_GATE=warn'
+    return None
+
+
 def _preapproval_gap_gate(db, t, kind, state, forced, restore, body,
                           current_sha=None, *, trigger='status_advance', actor='admin') -> dict | None:
     """审批前查漏关卡（§3.1 第 9 步）：review 只快照，approved 才硬拦。
@@ -1009,9 +1046,16 @@ def _preapproval_gap_gate(db, t, kind, state, forced, restore, body,
     只告警不拦。绕过一律写 forced_by/at/reason 并发事件，绝不静默。
     """
     from mio_taskhub.approval_gap import (
-        QIDS, HARD_QIDS, EXPLICIT_QIDS,
-        compute_sha, ensure_gap_review, run_checks, set_gap_actor,
-        derive_verdict, force_allowed, gate_mode,
+        EXPLICIT_QIDS,
+        HARD_QIDS,
+        QIDS,
+        compute_sha,
+        derive_verdict,
+        ensure_gap_review,
+        force_allowed,
+        gate_mode,
+        run_checks,
+        set_gap_actor,
     )
     if state not in ('review', 'approved'):
         return None
@@ -1063,29 +1107,10 @@ def _preapproval_gap_gate(db, t, kind, state, forced, restore, body,
     gr['content_sha'] = sha
     gr['checked_at'] = datetime.now(timezone.utc).isoformat()
 
-    blocking, uncovered, objected, objection_details = [], [], [], []
-    for qid in QIDS:
-        it = items.get(qid) or {}
-        typ = it.get('kind') or ('hard' if qid in HARD_QIDS
-                                 else 'explicit' if qid in EXPLICIT_QIDS else 'hint')
-        state_v = it.get('state') or 'UNCOVERED'
-        machine = it.get('machine_result') or 'N/A'
-        if typ == 'hard' and machine in ('FAIL', 'ERROR'):
-            blocking.append({
-                'qid': qid, 'type': 'hard', 'state': machine,
-                'machine_result': machine,
-                'g_ref': it.get('g_ref') or '', 'code_pos': it.get('code_pos') or '',
-                'reason': it.get('reason') or '', 'hint': it.get('hint') or '',
-                'evidence': it.get('evidence'),
-                'fact_conflict': bool(it.get('fact_conflict') or qid in ('Q2.1', 'Q2.4')),
-            })
-        if typ == 'explicit' and state_v == 'UNCOVERED':
-            uncovered.append(qid)
-        # hard 项机器 FAIL 时 core 也标 OBJECTED，那是「硬门控失败」不是人的异议；
-        # 只把显式异议列入 objected，避免计数重复与文案误导。
-        if typ == 'explicit' and state_v == 'OBJECTED':
-            objected.append(qid)
-            objection_details.append({'qid': qid, **(it.get('objection') or {})})
+    # hard 项机器 FAIL 时 core 也标 OBJECTED，那是「硬门控失败」不是人的异议；
+    # 只把显式异议列入 objected，避免计数重复与文案误导。
+    blocking, uncovered, objected, objection_details = _classify_gap_items(
+        items, QIDS, HARD_QIDS, EXPLICIT_QIDS)
 
     entry['gap_review'] = gr
     statuses[kind] = entry
@@ -1100,13 +1125,7 @@ def _preapproval_gap_gate(db, t, kind, state, forced, restore, body,
 
     legacy_env = (os.environ.get('MIO_PREAPPROVAL_GAP_LEGACY') or '').strip().lower() in (
         '1', 'true', 'yes', 'on')
-    disabled_env = None
-    if mode == 'off':
-        disabled_env = 'MIO_PREAPPROVAL_GAP_GATE=off'
-    elif legacy and legacy_env:
-        disabled_env = 'MIO_PREAPPROVAL_GAP_LEGACY=1'
-    elif mode == 'warn':
-        disabled_env = 'MIO_PREAPPROVAL_GAP_GATE=warn'
+    disabled_env = _gap_disabled_env(mode, legacy, legacy_env)
     if disabled_env:
         # 关闭/告警也落快照 + 事件（§6.2），响应带醒目告警，绝不静默。
         emit_event(db, type='task_doc_gate_disabled', entity='task', entity_id=t.id,

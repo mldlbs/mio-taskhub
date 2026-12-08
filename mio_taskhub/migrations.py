@@ -114,7 +114,7 @@ def _migrate_task_doc_statuses_gap_review(conn):
         if not isinstance(statuses, dict):
             continue
         changed = False
-        for kind, entry in statuses.items():
+        for _kind, entry in statuses.items():
             if not isinstance(entry, dict) or isinstance(entry.get('gap_review'), dict):
                 continue
             entry['gap_review'] = gap_review_default()

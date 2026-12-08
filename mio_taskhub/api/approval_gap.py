@@ -95,11 +95,74 @@ def _snapshot_payload_safe(db, t, kind, gr, items, actor, forced, snapshot_id=No
                                      'message': 'snapshot_payload 签名不匹配', 'tried': tried})
 
 
+def _validate_confirm_item(raw, actor: str, at: str, sha: str | None) -> tuple[str, dict]:
+    """校验单条显式确认/异议；服务端强制注入四项证据，客户端传入的 by/at 一律不读。"""
+    from mio_taskhub.approval_gap import EXPLICIT_QIDS
+
+    if not isinstance(raw, dict):
+        raise HTTPException(400, 'each item must be an object')
+    qid = str(raw.get('qid') or '')
+    if qid not in EXPLICIT_QIDS:
+        raise HTTPException(400, detail={
+            'code': 'GAP_QID_INVALID',
+            'message': f'qid {qid!r} 不是可显式确认项；hard/hint 类不可人工确认',
+            'explicit_qids': list(EXPLICIT_QIDS),
+        })
+    verdict = str(raw.get('verdict') or '')
+    if verdict not in ('CONFIRMED_CLEAN', 'OBJECTED'):
+        raise HTTPException(400, "verdict must be 'CONFIRMED_CLEAN' or 'OBJECTED'")
+    scope = str(raw.get('scope') or '').strip()
+    if len(scope) < 4:
+        raise HTTPException(400, 'scope is required and must be at least 4 chars')
+    evidence = raw.get('evidence')
+    objection = None
+    if verdict == 'OBJECTED':
+        obj = raw.get('objection')
+        if not isinstance(obj, dict):
+            raise HTTPException(422, detail={
+                'code': 'GAP_OBJECTION_INCOMPLETE',
+                'message': 'OBJECTED 时 objection 必填：issue_no/owner/due 缺一不可',
+            })
+        missing = [k for k in ('issue_no', 'owner', 'due')
+                   if not str(obj.get(k) or '').strip()]
+        if missing:
+            raise HTTPException(422, detail={
+                'code': 'GAP_OBJECTION_INCOMPLETE',
+                'message': f'objection 缺字段：{", ".join(missing)}',
+                'missing': missing,
+            })
+        try:
+            datetime.strptime(str(obj.get('due')), '%Y-%m-%d')
+        except ValueError:
+            raise HTTPException(422, detail={
+                'code': 'GAP_OBJECTION_INCOMPLETE',
+                'message': 'objection.due 必须是 ISO8601 date（YYYY-MM-DD）',
+            })
+        decision_ref = obj.get('decision_ref')
+        if not decision_ref and not str(evidence or '').strip():
+            raise HTTPException(422, detail={
+                'code': 'GAP_OBJECTION_INCOMPLETE',
+                'message': 'decision_ref 为空时必须在 evidence 注明依据',
+            })
+        objection = {
+            'issue_no': str(obj.get('issue_no')).strip(),
+            'decision_ref': decision_ref,
+            'owner': str(obj.get('owner')).strip(),
+            'due': str(obj.get('due')).strip(),
+            'closed': False, 'closed_at': None, 'closed_by': None,
+            'resolution': None,
+        }
+    return qid, {
+        'state': verdict, 'kind': 'explicit', 'machine_result': 'N/A',
+        'by': actor, 'at': at, 'bound_sha': sha, 'scope': scope,
+        'evidence': evidence, 'objection': objection,
+    }
+
+
 @router.post('/{task_id}/approval-gap/{kind}/confirm', dependencies=[Depends(require_admin)])
 def confirm_gap_items(task_id: str, kind: str, body: dict, request: Request,
                       db: Session = Depends(get_session)):
     """逐条显式确认（CONFIRMED_CLEAN）或提出异议（OBJECTED）。"""
-    from mio_taskhub.approval_gap import EXPLICIT_QIDS
 
     t = db.get(Task, task_id)
     if not t:
@@ -127,65 +190,8 @@ def confirm_gap_items(task_id: str, kind: str, body: dict, request: Request,
     current = dict(gr.get('items') or {})
     updated = []
     for raw in items_in:
-        if not isinstance(raw, dict):
-            raise HTTPException(400, 'each item must be an object')
-        qid = str(raw.get('qid') or '')
-        if qid not in EXPLICIT_QIDS:
-            raise HTTPException(400, detail={
-                'code': 'GAP_QID_INVALID',
-                'message': f'qid {qid!r} 不是可显式确认项；hard/hint 类不可人工确认',
-                'explicit_qids': list(EXPLICIT_QIDS),
-            })
-        verdict = str(raw.get('verdict') or '')
-        if verdict not in ('CONFIRMED_CLEAN', 'OBJECTED'):
-            raise HTTPException(400, "verdict must be 'CONFIRMED_CLEAN' or 'OBJECTED'")
-        scope = str(raw.get('scope') or '').strip()
-        if len(scope) < 4:
-            raise HTTPException(400, 'scope is required and must be at least 4 chars')
-        evidence = raw.get('evidence')
-        objection = None
-        if verdict == 'OBJECTED':
-            obj = raw.get('objection')
-            if not isinstance(obj, dict):
-                raise HTTPException(422, detail={
-                    'code': 'GAP_OBJECTION_INCOMPLETE',
-                    'message': 'OBJECTED 时 objection 必填：issue_no/owner/due 缺一不可',
-                })
-            missing = [k for k in ('issue_no', 'owner', 'due')
-                       if not str(obj.get(k) or '').strip()]
-            if missing:
-                raise HTTPException(422, detail={
-                    'code': 'GAP_OBJECTION_INCOMPLETE',
-                    'message': f'objection 缺字段：{", ".join(missing)}',
-                    'missing': missing,
-                })
-            try:
-                datetime.strptime(str(obj.get('due')), '%Y-%m-%d')
-            except ValueError:
-                raise HTTPException(422, detail={
-                    'code': 'GAP_OBJECTION_INCOMPLETE',
-                    'message': 'objection.due 必须是 ISO8601 date（YYYY-MM-DD）',
-                })
-            decision_ref = obj.get('decision_ref')
-            if not decision_ref and not str(evidence or '').strip():
-                raise HTTPException(422, detail={
-                    'code': 'GAP_OBJECTION_INCOMPLETE',
-                    'message': 'decision_ref 为空时必须在 evidence 注明依据',
-                })
-            objection = {
-                'issue_no': str(obj.get('issue_no')).strip(),
-                'decision_ref': decision_ref,
-                'owner': str(obj.get('owner')).strip(),
-                'due': str(obj.get('due')).strip(),
-                'closed': False, 'closed_at': None, 'closed_by': None,
-                'resolution': None,
-            }
-        # 服务端强制注入四项证据；客户端传的 by/at/bound_sha 一律不读。
-        current[qid] = {
-            'state': verdict, 'kind': 'explicit', 'machine_result': 'N/A',
-            'by': actor, 'at': at, 'bound_sha': sha, 'scope': scope,
-            'evidence': evidence, 'objection': objection,
-        }
+        qid, item = _validate_confirm_item(raw, actor, at, sha)
+        current[qid] = item
         updated.append(qid)
 
     gr['items'] = current
@@ -326,9 +332,8 @@ def gap_snapshot(task_id: str, kind: str, request: Request, history: bool = Quer
                               _actor_of(request), False, gr.get('verdict') or 'UNCOVERED')
     _flag_doc_statuses(t)
     db.commit()
-    payload = _snapshot_payload_safe(db, t, kind, gr, gr['items'],
-                                     _actor_of(request), False, snapshot_id=sid)
-    return payload
+    return _snapshot_payload_safe(db, t, kind, gr, gr['items'],
+                                  _actor_of(request), False, snapshot_id=sid)
 
 
 @router.get('/{task_id}/approval-gap/summary')
