@@ -8,6 +8,8 @@ requirement 的验收标准「文档由 draft 推进 review 且质量门通过�
 2. 同版本重跑不新增重复点（提取本身幂等）
 3. 提取失败不阻塞状态推进（best-effort，失败写事件）
 4. 没有 review 状态的 kind / 非 review 状态不触发
+5. 自动提取走决策焦点口径（DECISION_FOCUS=True）：只留带开放语义的待拍板项，
+   纯章节陈述（section_gap）不进池
 """
 from fastapi.testclient import TestClient
 
@@ -18,6 +20,9 @@ client = TestClient(app)
 # 合格 spec 夹具：既过 doc_quality 的必需章节门，又带 H3 + 表格行供提取器铺点。
 # 提取端点自带质量门（§18.1），骨架文档会被它 409 拦下——那时自动提取走
 # best-effort 错误分支，测不到「真的铺出点」，所以这里必须用合格文档。
+# 决策焦点口径要求夹具中的待拍板项既带开放语义（待确认/待定/未验证），
+# 又要能推断出 DECISION_FOCUS_KINDS 内的类型（NFR-1 → nfr），
+# 否则会被 _decision_focus_keep 过滤，自动提取拿不到可断言的点。
 SPEC_DOC = """# 技术方案
 ## 文档信息
 | 项 | 值 |
@@ -31,7 +36,7 @@ SPEC_DOC = """# 技术方案
 做登录，提供 JWT 签发与校验。
 ## 2. 详细设计
 ### 2.1 接口契约
-- 超时阈值 tauMin 为派生只读字段，默认 300 秒
+- NFR-1 超时阈值 tauMin 为派生只读字段，默认 300 秒，是否随租户配置待确认
 - 状态码 409 表示版本冲突，客户端需重新拉取后重试
 | 项 | 值 |
 |---|---|
@@ -74,7 +79,11 @@ def test_auto_extract_on_review_transition(tmp_path):
 
     pts = client.get('/api/v1/reviews/points', params={'task_id': tid}).json()
     assert pts['total'] >= info['points']
-    assert any('tauMin' in (p.get('claim') or '') for p in pts['items'])
+    # 决策焦点口径：带开放语义的项要留下，纯章节陈述不能进池。
+    claims = [p.get('claim') or '' for p in pts['items']]
+    assert any('tauMin' in c and '待确认' in c for c in claims), claims
+    assert any('D-1' in c and '待定' in c for c in claims), claims
+    assert all(p.get('kind') != 'section_gap' for p in pts['items'])
 
 
 def test_auto_extract_is_idempotent(tmp_path):
