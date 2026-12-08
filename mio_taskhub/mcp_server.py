@@ -150,12 +150,28 @@ def _fmt(data: dict, pretty: bool = True) -> str:
     return json.dumps(data, ensure_ascii=False, indent=2 if pretty else None)
 
 
-def _tool(name: str, title: str, method: str, path: str, read_only: bool, destructive: bool, desc: str):
-    """返回一个 @mcp.tool() 装饰器，附带 annotations 和描述。"""
+def _tool(
+    name: str,
+    title: str,
+    method: str,
+    path: str,
+    read_only: bool,
+    destructive: bool,
+    desc: str,
+    idempotent: bool | None = None,
+):
+    """返回带有保守、显式副作用语义的 MCP 工具装饰器。
+
+    只读工具默认幂等；写工具默认非幂等。写工具只有在端点行为经过验证、
+    相同参数重复调用不会产生额外副作用时，才允许显式传 idempotent=True。
+    不根据 HTTP 方法推断：例如 POST /agents/register 会重复写审计事件，
+    POST /agents/heartbeat 会刷新时间戳，都不能声明为严格幂等。
+    """
+    idempotent_hint = read_only if idempotent is None else idempotent
     annotations = {
         "readOnlyHint": read_only,
         "destructiveHint": destructive,
-        "idempotentHint": True,
+        "idempotentHint": idempotent_hint,
         "openWorldHint": False,
     }
     def decorator(func):
@@ -413,7 +429,7 @@ async def taskhub_list_documents(
     return _fmt(await _request("GET", f"/tasks/{task_id}/documents"))
 
 
-@_tool(name="taskhub_read_document", title="按类型读取任务文档", method="GET", path="/tasks/{task_id}/doc", read_only=True, destructive=False, desc="按 kind 读取任务文档正文（全部类型：spec/plan/review/requirement/test/architecture/api/readme/changelog）。**传 run_id（来自 taskhub_claim）会记录 ReadEvidence**——submit_result 成功路径要求 required_reads 全部有 evidence，缺失/版本变更会 422。因此领任务后写码前，务必带 run_id 读取 required_reads 中的 spec/api/requirement。")
+@_tool(name="taskhub_read_document", title="按类型读取任务文档", method="GET", path="/tasks/{task_id}/doc", read_only=False, destructive=False, desc="按 kind 读取任务文档正文（全部类型：spec/plan/review/requirement/test/architecture/api/readme/changelog）。**传 run_id（来自 taskhub_claim）会记录 ReadEvidence**——submit_result 成功路径要求 required_reads 全部有 evidence，缺失/版本变更会 422。因此领任务后写码前，务必带 run_id 读取 required_reads 中的 spec/api/requirement。")
 async def taskhub_read_document(
     task_id: str = Field(description="任务唯一标识", min_length=1),
     kind: str = Field(description="文档类型：spec/plan/review/requirement/test/architecture/api/readme/changelog"),
