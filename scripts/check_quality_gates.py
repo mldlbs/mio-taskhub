@@ -90,11 +90,12 @@ def scan_security() -> tuple[Counter, dict[str, list[str]]]:
     for finding in findings:
         if not isinstance(finding, dict):
             raise RuntimeError("ruff 安全扫描输出格式错误：finding 必须是对象")
-        code = (finding.get("code") or "").split(".")[-1]
+        raw_code = finding.get("code")
         filename = finding.get("filename")
         location = finding.get("location")
-        if not code or not isinstance(filename, str) or not isinstance(location, dict):
-            raise RuntimeError("ruff 安全扫描输出格式错误：finding 缺少 code/filename/location")
+        if not isinstance(raw_code, str) or not raw_code or not isinstance(filename, str) or not isinstance(location, dict):
+            raise RuntimeError("ruff 安全扫描输出格式错误：finding 缺少有效的 code/filename/location")
+        code = raw_code.split(".")[-1]
         loc = f"{Path(filename).relative_to(ROOT).as_posix()}:{location.get('row', '?')}"
         counts[code] += 1
         positions.setdefault(code, []).append(loc)
