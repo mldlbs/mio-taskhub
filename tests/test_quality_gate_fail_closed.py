@@ -1,7 +1,6 @@
 """Regression tests for fail-closed security scanning in quality gates."""
 import json
 import subprocess
-from pathlib import Path
 
 import pytest
 
