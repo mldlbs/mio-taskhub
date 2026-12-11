@@ -467,7 +467,8 @@ def _extract_kinds_and_gate(t: Task, body: dict) -> list:
     return kinds, skipped
 
 
-def _collect_candidates(t: Task, kinds: list, db: Session, decision_focus: bool = False):
+def _collect_candidates(t: Task, kinds: list, db: Session, decision_focus: bool = False,
+                        include_curated: bool = False):
     """收集本批候选点，返回 (candidates, skipped, versions, rule_judged, cluster_claims)。"""
     # 全局 seq（跨文档连续，避免 RP-id 撞 (task_id,seq) 唯一约束）
     max_seq = db.exec(select(ReviewPoint.seq).where(ReviewPoint.task_id == t.id)
@@ -494,7 +495,8 @@ def _collect_candidates(t: Task, kinds: list, db: Session, decision_focus: bool 
         ver = document_version(content)
         versions[k] = ver
         pts, _stats = extract_review_points(content, t.id, kind=k,
-                                            decision_focus=decision_focus)
+                                            decision_focus=decision_focus,
+                                            include_curated=include_curated)
         for p in pts:
             dkey = p['dedup_key']
             exists = db.exec(select(ReviewPoint).where(
@@ -517,7 +519,7 @@ def _collect_candidates(t: Task, kinds: list, db: Session, decision_focus: bool 
                 'source_kind': k, 'source_path': rel, 'source_version': ver,
                 'source_status': state, 'cluster_id': cid,
                 'why_it_matters': '', 'suggested_action': '',
-                'origin': 'rule', 'rule_version': 'v1',
+                'origin': p.get('origin') or 'rule', 'rule_version': 'v1',
             })
             candidates.append(p)
     return candidates, skipped, versions, rule_judged, cluster_claims
@@ -530,8 +532,10 @@ def extract_points(body: dict, db: Session = Depends(get_session)):
         _err(422, 'task_id 必填。你要做的是：传任务 ID，如 "a20f3f9f"')
     t = _task_or_404(task_id, db)
     kinds, skipped_kinds = _extract_kinds_and_gate(t, body)
+    include_curated = bool(body.get('include_curated', False))
     candidates, skipped, versions, rule_judged, cluster_claims = _collect_candidates(
-        t, kinds, db, decision_focus=bool(body.get('decision_focus', DECISION_FOCUS)))
+        t, kinds, db, decision_focus=bool(body.get('decision_focus', DECISION_FOCUS)),
+        include_curated=include_curated)
 
     # FR-3：LLM 增强（默认无 enhancer → 直接降级；不增删点，删点指令被忽略）
     llm_applied, degraded = 0, None
@@ -549,14 +553,21 @@ def extract_points(body: dict, db: Session = Depends(get_session)):
     # 建 row：规则兜底补评审视角（LLM 没给理由时用），不覆盖 LLM 已有结论
     out_points = []
     for p in candidates:
+        curated = p.get('origin') == 'curated'
         why, review_risk, action = _review_judgement(p)
-        if not (p.get('why_it_matters') or '').strip():
-            rule_judged += 1
-        why = (p.get('why_it_matters') or '').strip() or why
-        action = (p.get('suggested_action') or '').strip() or action
+        if not curated:
+            if not (p.get('why_it_matters') or '').strip():
+                rule_judged += 1
+            why = (p.get('why_it_matters') or '').strip() or why
+            action = (p.get('suggested_action') or '').strip() or action
         # extract 判 high 的保留（不降级），其余按评审视角重新分级
         base_risk = p.get('risk') or p.get('risk_level')
-        risk = 'high' if base_risk == 'high' else review_risk
+        risk = base_risk if curated else ('high' if base_risk == 'high' else review_risk)
+        if curated:
+            # 清单已是人工筛过的待评审项，评审视角直接说明来源，不用模板覆盖。
+            why = '人工评审清单 %s / %s：%s' % (
+                p.get('group') or '', p.get('source') or '', p.get('impact') or '')
+            action = '评审会逐条裁决；当前默认：%s' % (p.get('status_text') or '—')
         row = ReviewPoint(
             id=p['id'], task_id=t.id, seq=p['seq'],
             source_kind=p['source_kind'], source_path=p['source_path'],
@@ -566,7 +577,7 @@ def extract_points(body: dict, db: Session = Depends(get_session)):
             why_it_matters=why,
             risk_level=risk,
             suggested_action=action,
-            status='candidate', origin='rule', dedup_key=p['dedup_key'],
+            status='candidate', origin=p.get('origin') or 'rule', dedup_key=p['dedup_key'],
             cluster_id=p.get('cluster_id'), rule_version='v1',
         )
         db.add(row)
@@ -593,6 +604,8 @@ def extract_points(body: dict, db: Session = Depends(get_session)):
         'forced': len(forced),
         'warnings': ['文档未写入或不存在，已跳过：%s' % k for k in skipped_kinds],
         'decision_focus': bool(body.get('decision_focus', DECISION_FOCUS)),
+        'include_curated': include_curated,
+        'curated': sum(1 for p in out_points if p.origin == 'curated'),
         'llm': {'applied': llm_applied, 'degraded': degraded},
     }
 

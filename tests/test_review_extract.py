@@ -8,6 +8,7 @@ import pytest
 from mio_taskhub.review.extract import (
     data_rows,
     document_version,
+    extract_curated_points,
     extract_review_points,
     is_bare_short_heading,
     is_meta_row,
@@ -174,3 +175,51 @@ def test_kind_and_risk_inference(content, expected_kind, expected_risk):
     pts, _ = extract_review_points('## X\n\n### X.1\n\n' + content, 'abcd1234')
     hit = next(p for p in pts if expected_kind == p['kind'])
     assert hit['risk'] == expected_risk
+
+
+class TestCuratedChecklist:
+    """人工评审点清单逐行搬运：不改写措辞、不参与开放语义过滤、默认不启用。"""
+
+    CONTENT = (
+        '## 8. 评审点清单\n\n'
+        '| 编号 | 分组 | 评审点 | 出处 | 现状/默认 | 影响/阻塞批次 |\n'
+        '|---|---|---|---|---|---|\n'
+        '| A1 | 必须拍板 | `dispatcher_org` 一个逻辑角色对应 4 个所 | spec §3.5 | 默认只建 1 个角色 | 阻塞 P1-a |\n'
+        '| B1 | 需实测 | iServer 是否支持字段级权限 | D-3 | 按不支持设计 | 决定 BFF 工作量 |\n'
+        '| C1 | 文档冲突 | research §2 仍写 260–320 权限点 | research §2 | — | 评审前回改 |\n'
+        '| D1 | 目录数据 | 7 个孤儿资源域 | spec §7 | — | P0 范围 |\n'
+        '| E1 | 验收工程 | `test_x` 断言用 ≤ | plan §4 | — | 建议改断言 |\n'
+    )
+
+    def test_curated_rows_all_paved_with_group_mapping(self):
+        pts = extract_curated_points(self.CONTENT)
+        assert len(pts) == 5
+        assert [p['kind'] for p in pts] == [
+            'decision_point', 'premise', 'compat', 'data_rule', 'acceptance']
+        assert [p['risk'] for p in pts] == ['high', 'high', 'medium', 'medium', 'low']
+        assert all(p['origin'] == 'curated' for p in pts)
+        assert pts[0]['claim'].startswith('A1 ')
+        assert '阻塞 P1-a' in pts[0]['quote']
+
+    def test_curated_bypasses_open_semantic_filter(self):
+        """清单里没有「待确认/是否」的行也要进池——清单本身即人工筛过的待评审项。"""
+        pts, _ = extract_review_points(self.CONTENT, 'abcd1234',
+                                       decision_focus=True, include_curated=True)
+        curated = [p for p in pts if p['origin'] == 'curated']
+        assert len(curated) == 5  # D1/E1 的 claim 不含开放语义词，仍保留
+
+    def test_default_unchanged_and_idempotent(self):
+        default, _ = extract_review_points(self.CONTENT, 'abcd1234', decision_focus=True)
+        assert default == []  # 默认不启用 curated，H5 回放口径不变
+        a, _ = extract_review_points(self.CONTENT, 'abcd1234', include_curated=True)
+        b, _ = extract_review_points(self.CONTENT, 'abcd1234', include_curated=True)
+        assert [p['id'] for p in a] == [p['id'] for p in b]
+        assert [p['dedup_key'] for p in a] == [p['dedup_key'] for p in b]
+
+    def test_curated_and_rule_coexist_without_id_collision(self):
+        content = self.CONTENT + '\n## 9. 风险假设\n\n- 平台不可用导致空菜单风险\n'
+        pts, _ = extract_review_points(content, 'abcd1234', include_curated=True)
+        ids = [p['id'] for p in pts]
+        assert len(ids) == len(set(ids))
+        assert any(p['origin'] == 'rule' for p in pts)
+        assert any(p['origin'] == 'curated' for p in pts)

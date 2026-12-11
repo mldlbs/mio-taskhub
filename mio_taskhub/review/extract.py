@@ -148,6 +148,75 @@ def norm(claim: str) -> str:
     return re.sub(r'[\s\*`\|\-—–/（）()【】\[\]：:，,。.]', '', claim).lower()
 
 
+# ── 人工评审点清单（curated）────────────────────────────────────────────
+# 与 rule 铺点的分工：rule 负责「从文档结构发现候选」，curated 负责
+# 「把人工已分好组的评审清单逐行搬进候选池」。规则层不归纳、不判断、
+# 不改写措辞；分组/出处/默认/影响原样带出，供评审会直接裁决。
+CURATED_HEADING = '评审点清单'
+_CURATED_GROUP_KIND = {
+    '必须拍板': 'decision_point',
+    '需实测': 'premise',
+    '文档冲突': 'compat',
+    '目录数据': 'data_rule',
+    '验收工程': 'acceptance',
+}
+_CURATED_GROUP_RISK = {
+    '必须拍板': 'high',
+    '需实测': 'high',
+    '文档冲突': 'medium',
+    '目录数据': 'medium',
+    '验收工程': 'low',
+}
+
+
+def extract_curated_points(content: str, kind: str | None = None) -> list:
+    """从「评审点清单」章节逐行搬运人工评审点。
+
+    约定：六列表格 `编号 | 分组 | 评审点 | 出处 | 现状/默认 | 影响/阻塞批次`。
+    与 rule 点的区别：
+      1. origin=curated，不参与开放语义（_OPEN_RE）过滤——清单本身即人工筛过的待评审项；
+      2. dedup_key 带 `curated:` 前缀，避免与规则铺出的同一行撞指纹；
+      3. claim 保留「编号 + 评审点」原文，quote 保留整行六列，不改写措辞。
+    章节不存在或列数不足时返回 []，不影响 rule 铺点。
+    """
+    out = []
+    for title, body in _sections_of(content):
+        if CURATED_HEADING not in title:
+            continue
+        seen_sep = False
+        for ri, line in enumerate(body):
+            s = line.strip()
+            if not s.startswith('|'):
+                continue
+            cells = _cells_of(s)
+            if _is_sep(cells):
+                seen_sep = True
+                continue
+            if not seen_sep or len(cells) < 6:
+                continue  # 表头或未分列的行
+            no, group, point, source, status, impact = [c.strip() for c in cells[:6]]
+            if not no or no == '编号':
+                continue
+            claim = '%s %s' % (no, point)
+            out.append({
+                'kind': _CURATED_GROUP_KIND.get(group, 'decision_point'),
+                'risk': _CURATED_GROUP_RISK.get(group, 'medium'),
+                'section': title,
+                'anchor': '评审点清单 %s 表L%d' % (group, ri + 1),
+                'claim': claim[:CLAIM_MAX],
+                'quote': ' / '.join(cells)[:QUOTE_MAX],
+                'dedup_key': 'curated:' + norm(claim),
+                'origin': 'curated',
+                'status': 'candidate',
+                'source_kind': kind,
+                'group': group,
+                'source': source,
+                'status_text': status,
+                'impact': impact,
+            })
+    return out
+
+
 def _pave_section(body, anchor, limit=None):
     """把一段正文铺成 [(anchor_suffix, claim, quote)]。
 
@@ -219,7 +288,8 @@ def _decision_focus_keep(claim: str, quote: str, kind: str) -> bool:
 
 
 def extract_review_points(content: str, task_id: str, kind: str | None = None,
-                          decision_focus: bool = False):
+                          decision_focus: bool = False,
+                          include_curated: bool = False):
     """按文档结构铺评审点。
 
     返回 (points, stats)。points 每项含：
@@ -229,6 +299,8 @@ def extract_review_points(content: str, task_id: str, kind: str | None = None,
 
     decision_focus=True 时只保留带开放语义的决策点（章节陈述不进池），
     供研发评审会「待拍板清单」使用；默认 False 保持全量铺点（H5 回放口径）。
+    include_curated=True 时把「评审点清单」章节的人工条目逐行搬运进池，
+    这些点不受 decision_focus 过滤；默认 False 保持既有口径不变量。
     """
     sections = _sections_of(content)
     prefix = task8_of(task_id)
@@ -237,6 +309,19 @@ def extract_review_points(content: str, task_id: str, kind: str | None = None,
     dup_count = 0
     seq = 0
     section_stats = []
+
+    # curated 先于 rule 铺点入池，占住低序号；dedup_key 带前缀不会撞 rule 指纹。
+    if include_curated:
+        for cp in extract_curated_points(content, kind=kind):
+            key = cp['dedup_key']
+            if not key or key in seen:
+                continue
+            seen.add(key)
+            seq += 1
+            cp['id'] = 'RP-%s-%02d' % (prefix, seq)
+            cp['seq'] = seq
+            points.append(cp)
+        section_stats.append(('评审点清单', seq, 'curated'))
 
     for title, body in sections:
         if any(k in title for k in SKIP_SECTIONS):
