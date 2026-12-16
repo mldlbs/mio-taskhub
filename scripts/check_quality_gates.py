@@ -71,14 +71,32 @@ def scan_security() -> tuple[Counter, dict[str, list[str]]]:
     )
     counts: Counter = Counter()
     positions: dict[str, list[str]] = {}
+
+    # Ruff: 0 = clean, 1 = findings; >1 means invocation/configuration failure.
+    # Never turn a scanner failure or malformed output into an empty (passing) result.
+    if proc.returncode not in (0, 1):
+        detail = (proc.stderr or proc.stdout or "").strip()[:500]
+        raise RuntimeError(
+            f"ruff 安全扫描执行失败（exit={proc.returncode}）：{detail or '无错误详情'}"
+        )
     try:
-        findings = json.loads(proc.stdout or "[]")
-    except json.JSONDecodeError:
-        print(f"[security] ruff 输出无法解析：{proc.stderr[:200]}")
-        return counts, positions
-    for f in findings:
-        code = (f.get("code") or "").split(".")[-1]
-        loc = f"{Path(f.get('filename', '')).relative_to(ROOT).as_posix()}:{f.get('location', {}).get('row', '?')}"
+        findings = json.loads(proc.stdout)
+    except (json.JSONDecodeError, TypeError) as exc:
+        detail = (proc.stderr or proc.stdout or "").strip()[:300]
+        raise RuntimeError(f"ruff 安全扫描输出无法解析：{detail or str(exc)}") from exc
+    if not isinstance(findings, list):
+        raise RuntimeError("ruff 安全扫描输出格式错误：顶层必须是 JSON 数组")
+
+    for finding in findings:
+        if not isinstance(finding, dict):
+            raise RuntimeError("ruff 安全扫描输出格式错误：finding 必须是对象")
+        raw_code = finding.get("code")
+        filename = finding.get("filename")
+        location = finding.get("location")
+        if not isinstance(raw_code, str) or not raw_code or not isinstance(filename, str) or not isinstance(location, dict):
+            raise RuntimeError("ruff 安全扫描输出格式错误：finding 缺少有效的 code/filename/location")
+        code = raw_code.split(".")[-1]
+        loc = f"{Path(filename).relative_to(ROOT).as_posix()}:{location.get('row', '?')}"
         counts[code] += 1
         positions.setdefault(code, []).append(loc)
     return counts, positions
@@ -238,7 +256,12 @@ def main() -> int:
     ap.add_argument("--only", choices=("security", "cycles", "types"), help="只跑某一类检查")
     args = ap.parse_args()
 
-    sec_counts, sec_pos = scan_security()
+    try:
+        sec_counts, sec_pos = scan_security()
+    except (OSError, RuntimeError) as exc:
+        print(f"[security] ✗ 扫描不可用，质量门禁按失败处理：{exc}")
+        return 2
+
     cyc = scan_cycles()
     new_files = new_python_files()
     type_errs, type_tool_error = scan_types(new_files)
