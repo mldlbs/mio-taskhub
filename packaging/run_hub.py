@@ -1,5 +1,6 @@
 import ctypes
 from ctypes import wintypes
+import json
 import os
 import socket
 import subprocess
@@ -17,6 +18,10 @@ os.makedirs(DATA_DIR, exist_ok=True)
 LOG = os.path.join(DATA_DIR, "runtime.log")
 CONSOLE_LOG = os.path.join(DATA_DIR, "console.log")
 WINDOW_TITLE = "MIO·HUB — 任务总线"
+PANEL_GEOMETRY_FILE = os.path.join(DATA_DIR, "panel_window.json")
+_PANEL_MIN_W, _PANEL_MIN_H = 640, 480
+_PANEL_MAX_W, _PANEL_MAX_H = 8192, 8192
+_PANEL_GEOMETRY_LOCK = threading.Lock()
 
 if sys.stdout is None or sys.stderr is None:
     _f = open(CONSOLE_LOG, "a", encoding="utf-8", buffering=1)
@@ -45,8 +50,110 @@ def _work_area():
     return None
 
 
+def _virtual_screen():
+    """All-monitors virtual screen (x, y, w, h), fallback work area/primary."""
+    try:
+        u = ctypes.windll.user32
+        x, y = u.GetSystemMetrics(76), u.GetSystemMetrics(77)
+        w, h = u.GetSystemMetrics(78), u.GetSystemMetrics(79)
+        if w > 0 and h > 0:
+            return x, y, w, h
+    except Exception:
+        pass
+    wa = _work_area()
+    if wa:
+        return wa
+    try:
+        u = ctypes.windll.user32
+        return 0, 0, u.GetSystemMetrics(0), u.GetSystemMetrics(1)
+    except Exception:
+        return 0, 0, 1920, 1080
+
+
+def _fit_panel_rect(x, y, w, h, bounds=None):
+    """Validate a saved panel rect against current monitors; clamp it on-screen.
+
+    Returns None for malformed/too-small/offscreen rects so callers fall back to
+    the default centered geometry. Valid rects are clamped inside the virtual
+    screen (handles resolution shrink / monitor unplug).
+    """
+    try:
+        x, y, w, h = int(x), int(y), int(w), int(h)
+    except (TypeError, ValueError):
+        return None
+    if w < _PANEL_MIN_W or h < _PANEL_MIN_H:
+        return None
+    if w > _PANEL_MAX_W or h > _PANEL_MAX_H:
+        return None
+    vx, vy, vw, vh = bounds or _virtual_screen()
+    if vw <= 0 or vh <= 0:
+        return None
+    ix = min(x + w, vx + vw) - max(x, vx)
+    iy = min(y + h, vy + vh) - max(y, vy)
+    if ix < min(w, 200) or iy < min(h, 120):
+        return None
+    if y > vy + vh - 80:
+        return None
+    w = min(w, max(_PANEL_MIN_W, vw))
+    h = min(h, max(_PANEL_MIN_H, vh))
+    x = min(max(x, vx), vx + vw - w)
+    y = min(max(y, vy), vy + vh - h)
+    return x, y, w, h
+
+
+def _load_panel_geometry():
+    try:
+        with open(PANEL_GEOMETRY_FILE, encoding="utf-8") as f:
+            data = json.load(f)
+        return _fit_panel_rect(data.get("x"), data.get("y"),
+                               data.get("w"), data.get("h"))
+    except Exception:
+        return None
+
+
+def _save_panel_geometry(rect):
+    """Persist a visible panel rect atomically; ignore invalid rects."""
+    try:
+        fitted = _fit_panel_rect(*rect)
+    except TypeError:
+        fitted = None
+    if not fitted:
+        return False
+    x, y, w, h = fitted
+    payload = json.dumps({"x": x, "y": y, "w": w, "h": h})
+    tmp = "%s.tmp-%d-%d" % (PANEL_GEOMETRY_FILE, os.getpid(), time.time_ns())
+    with _PANEL_GEOMETRY_LOCK:
+        try:
+            os.makedirs(os.path.dirname(PANEL_GEOMETRY_FILE) or ".", exist_ok=True)
+            with open(tmp, "w", encoding="utf-8") as f:
+                f.write(payload)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp, PANEL_GEOMETRY_FILE)
+            return True
+        except Exception:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            return False
+
+
+def _remember_panel_geometry(hwnd):
+    """Capture the live window rect and persist it when valid."""
+    try:
+        rect = _visible_rect(hwnd)
+        if _save_panel_geometry(rect):
+            _log(f"tray: saved panel geometry {rect}")
+    except Exception:
+        pass
+
+
 def _panel_geometry():
-    """面板的目标 (x, y, w, h)：工作区 92% 居中，限幅 900x600 ~ 1600x1000。"""
+    """面板的目标 (x, y, w, h)：优先上次保存的位置（校验/夹回屏幕内），否则工作区 92% 居中。"""
+    saved = _load_panel_geometry()
+    if saved:
+        return saved
     wa = _work_area()
     if wa:
         wx, wy, ww0, wh0 = wa
@@ -133,6 +240,7 @@ def _settle_window(hwnd):
         v = _visible_rect(hwnd)
         if (v and abs(v[0] - x) <= 4 and abs(v[1] - y) <= 4
                 and abs(v[2] - ww) <= 4 and abs(v[3] - wh) <= 4):
+            _save_panel_geometry(v)
             return True, v
     return False, v
 
@@ -321,6 +429,8 @@ def _start_tray(url: str, exit_controller, show_event=None):
         if existing:
             _log(f"tray: reusing existing window hwnd={existing}")
             user32 = ctypes.windll.user32
+            # 用户可能在本会话里移动/缩放过窗口：先记下当前可见位置，再摆位（无效则回退旧值/默认）
+            _remember_panel_geometry(existing)
             # 复用时也要重新摆位：旧窗口可能是上次残留（位置/大小不对）
             ok, v = _settle_window(existing)
             _log(f"tray: re-placed existing window ok={ok} actual={v}")
@@ -398,6 +508,7 @@ def _start_tray(url: str, exit_controller, show_event=None):
         """关闭已打开的面板（Edge --app 窗口）。退出/重开前调用，避免窗口残留。"""
         hwnd = _find_edge_window()
         if hwnd:
+            _remember_panel_geometry(hwnd)
             try:
                 ctypes.windll.user32.PostMessageW(hwnd, 0x0010, 0, 0)  # WM_CLOSE
                 _log("tray: panel closed (WM_CLOSE)")
