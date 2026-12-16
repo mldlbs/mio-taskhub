@@ -9,6 +9,9 @@ import os
 import urllib.request
 
 from mio_taskhub.update.manifest import UpdateManifest, manifest_from_dict
+from mio_taskhub.update.signing import (
+    SignatureError, configured_public_key, verify_bytes,
+)
 
 DEFAULT_BASE = "https://github.com/mldlbs/mio-taskhub"
 ASSET_NAME = "mio-taskhub-win64.zip"
@@ -37,12 +40,27 @@ def _default_opener(url: str, timeout: float = 10.0) -> bytes:
 
 
 class GitHubReleaseSource:
-    def __init__(self, base_url: str | None = None, timeout: float = 12.0, opener=None):
+    def __init__(self, base_url: str | None = None, timeout: float = 12.0, opener=None,
+                 public_key: str | None = None):
         # 12s：CDN 别名 latest.json 命中通常 1.5~6.5s；失败会挂到 20s+，
         # 用 12s 封顶后迅速回退到 API 路径（该路径有 digest，可强校验）。
         self.base = (base_url or os.environ.get("MIO_UPDATE_BASE_URL") or DEFAULT_BASE).rstrip("/")
         self.timeout = timeout
         self._opener = opener or (lambda u: _default_opener(u, self.timeout))
+        self.public_key = (public_key if public_key is not None
+                           else configured_public_key())
+
+    def _verify_raw(self, raw: bytes, sig_url: str) -> None:
+        if not self.public_key:
+            return
+        try:
+            sig = self._opener(sig_url).decode("utf-8", "replace")
+        except Exception as exc:
+            raise SourceError("更新清单签名缺失: %s" % exc) from exc
+        try:
+            verify_bytes(raw, sig, self.public_key)
+        except SignatureError as exc:
+            raise SourceError("更新清单签名无效: %s" % exc) from exc
 
     def manifest_url(self) -> str:
         # 测试 / 内网可把 base 指向任意支持 /latest.json 的地址
@@ -59,7 +77,9 @@ class GitHubReleaseSource:
 
     def fetch_manifest(self) -> UpdateManifest:
         try:
-            raw = self._opener(self.manifest_url())
+            url = self.manifest_url()
+            raw = self._opener(url)
+            self._verify_raw(raw, url + ".sig")
             return manifest_from_dict(json.loads(raw.decode("utf-8")))
         except Exception as e:
             first_err = e
@@ -72,6 +92,20 @@ class GitHubReleaseSource:
     def _fetch_via_api(self) -> UpdateManifest:
         raw = self._opener(self._api_latest_url())
         rel = json.loads(raw.decode("utf-8"))
+        if self.public_key:
+            assets = {str(a.get("name")): a for a in (rel.get("assets") or [])}
+            man = assets.get("latest.json")
+            sig = assets.get("latest.json.sig")
+            if not man or not sig:
+                raise SourceError("release 缺少 latest.json 或 latest.json.sig，无法验证签名")
+            man_raw = self._opener(man.get("browser_download_url"))
+            sig_raw = self._opener(sig.get("browser_download_url"))
+            try:
+                verify_bytes(man_raw, sig_raw.decode("utf-8", "replace"),
+                             self.public_key)
+            except SignatureError as exc:
+                raise SourceError("更新清单签名无效: %s" % exc) from exc
+            return manifest_from_dict(json.loads(man_raw.decode("utf-8")))
         tag = str(rel.get("tag_name") or "").lstrip("vV")
         if not tag:
             raise SourceError("release 无 tag_name")

@@ -111,13 +111,18 @@ $json = $manifest | ConvertTo-Json -Depth 6
 # NOTE: PS 5.1 'Set-Content -Encoding UTF8' writes a BOM, which breaks the client's
 # strict utf-8 json.loads (it would silently fall back to weak verification). Write no-BOM.
 [System.IO.File]::WriteAllText($jsonPath, $json, (New-Object System.Text.UTF8Encoding($false)))
+$sigPath = "$jsonPath.sig"
+$keyPath = if ($env:MIO_UPDATE_SIGNING_KEY_FILE) { $env:MIO_UPDATE_SIGNING_KEY_FILE } else { Join-Path $env:USERPROFILE '.mio_taskhub\update-signing.key' }
+if (-not (Test-Path $keyPath)) { throw "missing update signing key: $keyPath" }
+& "$root\.venv\Scripts\python.exe" "$root\scripts\sign_update_manifest.py" --manifest $jsonPath --key $keyPath
+if ($LASTEXITCODE -ne 0 -or -not (Test-Path $sigPath)) { throw 'sign latest.json failed' }
 Write-Host "  sha256=$hash size=$size"
 
 if ($DryRun) {
   Write-Host "[dry-run] tag=$tag prerelease=$([bool]$Prerelease)"
   # 资产名从单一事实源取（不硬编码，避免与实际上传清单不一致）；
   # 去重 —— payload zip 既是顶层资产、也在安装包目录里。
-  $allNames = @($AssetName) + @($installerAssets | ForEach-Object { Split-Path -Leaf $_ }) + @('latest.json')
+  $allNames = @($AssetName) + @($installerAssets | ForEach-Object { Split-Path -Leaf $_ }) + @('latest.json', 'latest.json.sig')
   $uploadNames = $allNames | Select-Object -Unique
   Write-Host "[dry-run] would POST $api/releases then upload: $($uploadNames -join ', ')"
   Write-Host "[dry-run] latest.json:"
@@ -166,6 +171,7 @@ function Upload-Asset([string]$filePath) {
 Write-Host "[5/5] upload assets ..."
 Upload-Asset $zip
 Upload-Asset $jsonPath
+Upload-Asset $sigPath
 # 独立安装包（给人手动安装用）：setup exe + payload 一起上传
 foreach ($rel in $installerAssets) {
     $p = Join-Path $root $rel

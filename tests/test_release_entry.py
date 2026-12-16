@@ -42,3 +42,10 @@ def test_branch_protection_audit_is_automated():
     assert "check_required_checks.py" in text
     assert "materials-gate" in text
     assert "test (3.12)" in text
+
+
+def test_release_signs_manifest():
+    text = (ROOT / "packaging" / "release.ps1").read_text(encoding="utf-8")
+    assert "sign_update_manifest.py" in text
+    assert "latest.json.sig" in text
+    assert "Upload-Asset $sigPath" in text

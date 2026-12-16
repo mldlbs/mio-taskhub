@@ -8,6 +8,12 @@ from mio_taskhub.update.source import (
     release_asset_api_url,
 )
 
+
+@pytest.fixture(autouse=True)
+def _legacy_unsigned_manifest(monkeypatch):
+    """Legacy tests exercise unsigned manifests; signing is tested separately."""
+    monkeypatch.setenv("MIO_UPDATE_PUBLIC_KEY", "")
+
 MANIFEST = {
     "schema": 1, "version": "0.4.0", "channel": "stable",
     "released_at": "2026-09-22T10:00:00Z", "min_supported": "0.3.0",
