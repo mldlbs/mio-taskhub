@@ -7,6 +7,7 @@ from sqlalchemy import event, text
 from sqlalchemy.pool import QueuePool
 from sqlmodel import Session, SQLModel, create_engine
 
+from mio_taskhub.env_paths import env_path
 from mio_taskhub.observability.dep_metrics import DepMetrics
 
 # Allow overriding the DB path (e.g. tests use a throwaway DB so the
@@ -15,6 +16,7 @@ BUSY_TIMEOUT_MS = 5000
 
 DB_PATH = os.environ.get("MIO_TASKHUB_DB")
 if DB_PATH:
+    DB_PATH = str(env_path("MIO_TASKHUB_DB", DB_PATH))
     os.makedirs(os.path.dirname(DB_PATH) or ".", exist_ok=True)
 else:
     DATA_DIR = os.path.expanduser("~/.mio_taskhub")

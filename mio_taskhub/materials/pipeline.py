@@ -19,6 +19,7 @@ from sqlalchemy.exc import OperationalError
 from sqlmodel import Session, select
 
 from mio_taskhub.db import engine
+from mio_taskhub.env_paths import env_path
 from mio_taskhub.materials.constants import BATCH_MAX_ROWS, REBUILD_LOCK_SECONDS
 from mio_taskhub.materials.extract import (
     has_citable_signal,
@@ -88,8 +89,8 @@ def _utc(dt: datetime) -> datetime:
 
 
 def materials_dir() -> Path:
-    p = Path(os.environ.get("MIO_MATERIALS_DIR")
-             or (Path.home() / ".mio_taskhub" / "materials"))
+    p = env_path("MIO_MATERIALS_DIR",
+                 Path.home() / ".mio_taskhub" / "materials")
     p.mkdir(parents=True, exist_ok=True)
     return p
 
