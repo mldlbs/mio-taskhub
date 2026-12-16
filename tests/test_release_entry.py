@@ -49,3 +49,11 @@ def test_release_signs_manifest():
     assert "sign_update_manifest.py" in text
     assert "latest.json.sig" in text
     assert "Upload-Asset $sigPath" in text
+
+
+def test_release_uploads_installer_from_dist_without_duplicate_payload():
+    """回归：2026-12-16 v0.9.1 发布时 setup exe 被跳过（Join-Path $root 漏了 dist）。"""
+    text = (ROOT / "packaging" / "release.ps1").read_text(encoding="utf-8")
+    assert "$distDir = Join-Path $root 'dist'" in text
+    assert "$p = Join-Path $distDir $rel" in text
+    assert "if ((Split-Path -Leaf $rel) -eq $AssetName) { continue }" in text

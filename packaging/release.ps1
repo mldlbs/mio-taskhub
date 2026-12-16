@@ -172,9 +172,11 @@ Write-Host "[5/5] upload assets ..."
 Upload-Asset $zip
 Upload-Asset $jsonPath
 Upload-Asset $sigPath
-# 独立安装包（给人手动安装用）：setup exe + payload 一起上传
+# 安装包资产（setup exe）；payload zip 已作为主资产上传，跳过避免同名重复
+$distDir = Join-Path $root 'dist'
 foreach ($rel in $installerAssets) {
-    $p = Join-Path $root $rel
+    if ((Split-Path -Leaf $rel) -eq $AssetName) { continue }
+    $p = Join-Path $distDir $rel
     if (Test-Path $p) {
         Upload-Asset $p
     } else {
