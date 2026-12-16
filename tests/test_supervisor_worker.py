@@ -386,3 +386,35 @@ def test_supervisor_loop_uses_health_watchdog():
     assert "controller.expected_exit or code == 0" in src
     assert "_probe_health" in src
     assert "/healthz" in src
+
+
+def test_show_event_wakes_exactly_once():
+    """Second launch signals the running supervisor; auto-reset prevents a spin loop."""
+    mod = _load_run_hub()
+    port = 48977
+    handle = mod._create_show_event(port)
+    assert handle, "CreateEventW failed"
+    try:
+        assert mod._wait_show_event(handle, 50) is False
+        assert mod._signal_show_event(port) is True
+        assert mod._wait_show_event(handle, 1000) is True
+        assert mod._wait_show_event(handle, 50) is False
+    finally:
+        import ctypes
+        ctypes.windll.kernel32.CloseHandle(handle)
+
+
+def test_second_launch_without_lock_signals_show_event(monkeypatch):
+    mod = _load_run_hub()
+    calls = []
+    monkeypatch.setenv("MIO_TASKHUB_PORT", "48978")
+    monkeypatch.setattr(mod, "_single_hub_instance", lambda _p: None)
+    monkeypatch.setattr(mod, "_signal_show_event", lambda p: calls.append(p) or True)
+    monkeypatch.setattr(mod.sys, "argv", ["TaskHub.exe"])
+    mod.main()
+    assert calls == [48978]
+
+    calls.clear()
+    monkeypatch.setattr(mod.sys, "argv", ["TaskHub.exe", "--hidden"])
+    mod.main()
+    assert calls == []

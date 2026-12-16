@@ -267,7 +267,7 @@ def _on_update_clicked(icon=None, _item=None):
     threading.Thread(target=_work, daemon=True, name="update-action").start()
 
 
-def _start_tray(url: str, exit_controller):
+def _start_tray(url: str, exit_controller, show_event=None):
     """系统托盘驻留：打开浮动面板 / 退出服务（托盘只在 supervisor 进程创建）。
 
     - 菜单「打开面板」→ 启动 widget 浮动窗口（独立进程）
@@ -472,6 +472,18 @@ def _start_tray(url: str, exit_controller):
         t.start()
         _log("tray started")
 
+        def _watch_show_event():
+            while _wait_show_event(show_event):
+                _log("tray: show event -> open panel")
+                try:
+                    _open_panel()
+                except Exception as e:  # noqa: BLE001
+                    _log(f"tray: open panel on show event failed: {e!r}")
+
+        if show_event:
+            threading.Thread(target=_watch_show_event, daemon=True,
+                             name="show-event-watcher").start()
+
         def _auto_open_when_ready():
             # P1：hub 首次启动自动打开面板（此前 main() 从不调 _open_panel → 要手动点托盘）。
             # 等 worker 真正就绪（/healthz）再开，避免白屏。
@@ -523,7 +535,61 @@ def _port_in_use(host, port):
 
 
 _HUB_LOCK = "mio-taskhub-hub-instance"  # 锁名前缀（按端口域化，见 _single_hub_instance）
+_SHOW_EVENT_PREFIX = "mio-taskhub-show-instance"
 _ERROR_ALREADY_EXISTS = 183
+
+
+def _show_event_name(port: int) -> str:
+    return "Local\\%s-%d" % (_SHOW_EVENT_PREFIX, int(port))
+
+
+def _create_show_event(port: int):
+    """Supervisor creates a manual-reset event so a second launch can wake it."""
+    if os.name != "nt":
+        return 0
+    try:
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.CreateEventW.argtypes = [ctypes.c_void_p, ctypes.wintypes.BOOL,
+                                     ctypes.wintypes.BOOL, ctypes.wintypes.LPCWSTR]
+        k32.CreateEventW.restype = ctypes.wintypes.HANDLE
+        # bManualReset=False：一次 SetEvent 放行一个等待者，事件自动复位
+        return k32.CreateEventW(None, False, False, _show_event_name(port))
+    except Exception:
+        return 0
+
+
+def _signal_show_event(port: int) -> bool:
+    """Second launch: signal the running supervisor to show its panel."""
+    if os.name != "nt":
+        return False
+    try:
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.OpenEventW.argtypes = [ctypes.wintypes.DWORD, ctypes.wintypes.BOOL,
+                                   ctypes.wintypes.LPCWSTR]
+        k32.OpenEventW.restype = ctypes.wintypes.HANDLE
+        k32.SetEvent.argtypes = [ctypes.wintypes.HANDLE]
+        k32.SetEvent.restype = ctypes.wintypes.BOOL
+        handle = k32.OpenEventW(0x0002, False, _show_event_name(port))
+        if not handle:
+            return False
+        try:
+            return bool(k32.SetEvent(handle))
+        finally:
+            k32.CloseHandle(handle)
+    except Exception:
+        return False
+
+
+def _wait_show_event(handle, timeout_ms: int = 0xFFFFFFFF):
+    if not handle or os.name != "nt":
+        return False
+    try:
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.WaitForSingleObject.argtypes = [ctypes.wintypes.HANDLE, ctypes.wintypes.DWORD]
+        k32.WaitForSingleObject.restype = ctypes.wintypes.DWORD
+        return k32.WaitForSingleObject(handle, timeout_ms) == 0
+    except Exception:
+        return False
 
 
 def _single_hub_instance(port: int):
@@ -1140,14 +1206,25 @@ def main(worker: bool = False):
 
     lock = _single_hub_instance(port)
     if lock is None:
-        # 已有 hub 在运行，静默退出（避免出现第二个托盘图标）
+        # 已有 hub 在运行：普通启动唤醒已有面板；--hidden（自启）保持静默。
+        if "--hidden" not in sys.argv:
+            _signal_show_event(port)
         return
+
+    show_event = _create_show_event(port)
 
     if _port_in_use("127.0.0.1", port):
         if _probe_service(url):
-            # 端口上是健康的本服务——互斥锁漏判兜底：已有 hub 在跑，静默退出
+            # 端口上是健康的本服务——互斥锁漏判兜底：唤醒已有实例后退出
             _log(f"port {port} served by healthy hub -> duplicate launch, exit",
                  role="supervisor")
+            if "--hidden" not in sys.argv:
+                _signal_show_event(port)
+            if show_event:
+                try:
+                    ctypes.windll.kernel32.CloseHandle(show_event)
+                except Exception:
+                    pass
             _release_hub_lock(lock)
             return
         # 端口被占用但服务无响应——大概率是残留进程占着端口，清理后接管
@@ -1170,7 +1247,7 @@ def main(worker: bool = False):
     # 更新回调注册在 supervisor（评审决策⑥）：动作=退出收敛单入口 request()
     set_exit_callback(exit_controller.request)
 
-    tray = _start_tray(url, exit_controller)
+    tray = _start_tray(url, exit_controller, show_event=show_event)
     # 托盘「更新」状态机与 worker 进程的 UpdateService 单例互相独立：
     # supervisor 自起 check-only 后台线程，保证托盘「发现新版本」提示行为等价（FR-5）
     try:
@@ -1196,6 +1273,11 @@ def main(worker: bool = False):
         if job is not None:
             try:
                 _k32().CloseHandle(job)
+            except Exception:  # noqa: BLE001
+                pass
+        if show_event:
+            try:
+                ctypes.windll.kernel32.CloseHandle(show_event)
             except Exception:  # noqa: BLE001
                 pass
         _release_hub_lock(lock)
