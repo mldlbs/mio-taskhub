@@ -78,7 +78,7 @@ $api = "https://api.github.com/repos/$Owner/$Repo"
 
 if (-not $SkipBuild) {
   Write-Host "[1/5] Build $Version ..."
-  & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'build.ps1') -Version $Version
+  & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'build.ps1') -Version $Version -NoStart
   if ($LASTEXITCODE -ne 0) { throw 'build failed' }
 } else {
   Write-Host "[1/5] skip build (-SkipBuild)"

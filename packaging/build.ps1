@@ -3,19 +3,21 @@
 #   powershell -NoProfile -ExecutionPolicy Bypass -File packaging/build.ps1
 #   powershell -NoProfile -ExecutionPolicy Bypass -File packaging/build.ps1 -Quick   (跳过 zip，只打包+重启)
 #   powershell -NoProfile -ExecutionPolicy Bypass -File packaging/build.ps1 -Quick -Version 0.4.0  (注入版本号)
-param([switch]$Quick, [string]$Version = "")
+#   powershell -NoProfile -ExecutionPolicy Bypass -File packaging/build.ps1 -NoStart  (只打包，不自动启动 hub)
+param([switch]$Quick, [string]$Version = "", [switch]$NoStart)
 $ErrorActionPreference = 'Stop'
 
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
-# ---------- 0) 杀掉所有 mio-taskhub 进程 ----------
+# ---------- 0) 杀掉本仓库目录下的 mio-taskhub 进程（不误杀已安装的生产 hub） ----------
 Write-Host ''
-Write-Host '[0/6] 杀掉所有 mio-taskhub 进程 ...'
+Write-Host '[0/6] 杀掉本仓库下的 mio-taskhub 进程 ...'
 Get-WmiObject Win32_Process | Where-Object {
-    $_.Name -eq 'TaskHub.exe'
+    $_.Name -eq 'TaskHub.exe' -and $_.ExecutablePath -and
+    $_.ExecutablePath.StartsWith($root, [System.StringComparison]::OrdinalIgnoreCase)
 } | ForEach-Object {
-    Write-Host "  killing PID $($_.ProcessId): $($_.ProcessName)"
+    Write-Host "  killing PID $($_.ProcessId): $($_.Name)"
     Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
 }
 Start-Sleep -Seconds 2
@@ -63,7 +65,7 @@ Remove-Item -Recurse -Force build, dist -ErrorAction SilentlyContinue
 
 # ---------- 3) PyInstaller 打包 ----------
 Write-Host '[3/6] PyInstaller 打包 ...'
-& "E:\work\code\agent-dev\mio-taskhub\.venv\Scripts\python.exe" -m PyInstaller mio-taskhub.spec --noconfirm --clean
+& "$root\.venv\Scripts\python.exe" -m PyInstaller mio-taskhub.spec --noconfirm --clean
 if ($LASTEXITCODE -ne 0) { throw 'PyInstaller 失败' }
 
 $distDir = Join-Path $root 'dist\mio-taskhub-v3'
@@ -169,19 +171,24 @@ if ($LASTEXITCODE -ne 0) { throw '安装器分发产物不一致' }
 }
 
 # ---------- 启动 hub 模式 ----------
-Write-Host ''
-Write-Host '启动 hub 模式 ...'
-Start-Process -FilePath (Join-Path $distDir 'TaskHub.exe') -ArgumentList 'hub'
-Start-Sleep -Seconds 4
+if (-not $NoStart) {
+    Write-Host ''
+    Write-Host '启动 hub 模式 ...'
+    Start-Process -FilePath (Join-Path $distDir 'TaskHub.exe') -ArgumentList 'hub'
+    Start-Sleep -Seconds 4
 
-# 验证
-$proc = Get-Process -Name "mio-taskhub" -ErrorAction SilentlyContinue | Select-Object -First 1
-if ($proc) {
-    $logTail = Get-Content "C:\Users\admin\.mio_taskhub\runtime.log" -Tail 2 -ErrorAction SilentlyContinue
-    Write-Host "  PID: $($proc.Id)" -ForegroundColor Green
-    Write-Host "  Log: $logTail" -ForegroundColor Green
+    # 验证
+    $proc = Get-Process -Name "TaskHub" -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($proc) {
+        $logTail = Get-Content "C:\Users\admin\.mio_taskhub\runtime.log" -Tail 2 -ErrorAction SilentlyContinue
+        Write-Host "  PID: $($proc.Id)" -ForegroundColor Green
+        Write-Host "  Log: $logTail" -ForegroundColor Green
+    } else {
+        Write-Host "  WARNING: 进程未启动，请检查日志" -ForegroundColor Yellow
+    }
 } else {
-    Write-Host "  WARNING: 进程未启动，请检查日志" -ForegroundColor Yellow
+    Write-Host ''
+    Write-Host '[skip] -NoStart：不自动启动 hub'
 }
 
 Write-Host ''

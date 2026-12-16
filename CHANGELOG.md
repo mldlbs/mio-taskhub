@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.9.1 (2026-12-16)
+
+### Added — 桌面升级与诊断基础
+
+- **更新清单签名**：Ed25519 签名 `latest.json.sig`；客户端默认 fail-closed（无签名/签名无效拒绝更新）；CDN 失败回退 GitHub API 同样要求并验证 `latest.json` + `.sig`；保留 SHA256/size 资产校验。
+- **脱敏诊断包**：`python scripts/collect_diagnostics.py --out diagnostics.json`，包含版本/平台、DB 统计与完整性、白名单环境变量、日志尾部；敏感键/值统一脱敏，不导出任务标题/描述/文档正文。
+- **发布脚本**：`packaging/release.ps1` 生成并签名清单，缺签名私钥直接失败；上传 zip、`latest.json`、`latest.json.sig` 及安装包。
+
+### Fixed — 桌面运行时健壮性
+
+- **原子写**：状态/配置/计划/文档等写入改为同目录临时文件 + `fsync` + `os.replace`，失败保留旧文件并清理临时文件。
+- **环境变量路径 fail-closed**：`MIO_TASKHUB_DB` / `MIO_MATERIALS_DIR` / `MIO_UPDATE_STATE_PATH` 设置相对路径等非法值时直接报错，不再静默回退默认目录。
+- **托盘单实例唤醒**：重复启动（非 `--hidden`）唤醒已有 supervisor 打开面板；auto-reset 事件避免重复开窗空转。
+- **面板窗口位置持久化**：保存/恢复可见边框，校验离屏与最小尺寸，分辨率变化时自动夹回屏幕内。
+- **打包脚本安全**：`build.ps1` 只停止本仓库目录下的 `TaskHub.exe`，并支持 `-NoStart`；发布构建不再悄悄启动/干扰已安装 hub。
+
 ## Unreleased
 
 > 尚未发版的改动。
