@@ -12,6 +12,7 @@ from collections.abc import Callable
 from enum import Enum
 from pathlib import Path
 
+from mio_taskhub.atomic import atomic_write_text
 from mio_taskhub.update.manifest import is_newer, parse_version
 from mio_taskhub.version import __version__
 from mio_taskhub.version import install_dir as _version_install_dir
@@ -91,9 +92,9 @@ class UpdateService:
     def _save_dismissed(self) -> None:
         try:
             self.prefs_path.parent.mkdir(parents=True, exist_ok=True)
-            self.prefs_path.write_text(
-                json.dumps({"dismissed_version": self._dismissed}),
-                encoding="utf-8")
+            atomic_write_text(
+                self.prefs_path,
+                json.dumps({"dismissed_version": self._dismissed}))
         except OSError:
             pass
 

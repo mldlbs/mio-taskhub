@@ -19,6 +19,8 @@ import os
 import threading
 import time
 
+from mio_taskhub.atomic import atomic_write_text
+
 # 数据文件路径
 _DATA_DIR = os.environ.get(
     "MIO_MEMORY_DIR",
@@ -82,9 +84,8 @@ def _append(items: list[dict]):
 def _rewrite(items: list[dict]):
     """重写整个文件。"""
     _ensure_dir()
-    with open(_DATA_FILE, "w", encoding="utf-8") as f:
-        for item in items:
-            f.write(json.dumps(item, ensure_ascii=False) + "\n")
+    payload = "".join(json.dumps(item, ensure_ascii=False) + "\n" for item in items)
+    atomic_write_text(_DATA_FILE, payload)
 
 
 # ---------- 查询 ----------

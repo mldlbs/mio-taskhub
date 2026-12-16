@@ -13,6 +13,7 @@ from fastapi.responses import FileResponse
 from sqlmodel import Session, select
 
 from mio_taskhub import path_guard
+from mio_taskhub.atomic import atomic_write_text
 from mio_taskhub.admin_guard import require_admin
 from mio_taskhub.db import get_session
 from mio_taskhub.doc_paths import DOC_KINDS, doc_path_of, existing_doc_kinds, merge_doc_paths, sync_legacy_fields
@@ -509,7 +510,7 @@ def write_task_doc(task_id: str, body: dict, kind: str = Query(...),  # noqa: C9
 
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(final, encoding='utf-8')
+        atomic_write_text(target, final)
     except OSError as e:
         raise HTTPException(500, f'write failed: {e}')
 
@@ -575,7 +576,7 @@ def _scaffold_one_kind(t: Task, kind: str, base, overwrite: bool):
     content = render_chain(kind, dict(t.doc_paths or {}), task_id=t.id)
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(content, encoding='utf-8')
+        atomic_write_text(target, content)
     except OSError as e:
         raise HTTPException(500, f'write failed ({kind}): {e}')
     reset = _reset_status_on_rewrite(t, kind, before_text, content, rel_norm)
@@ -767,7 +768,7 @@ def _stamp_doc_info(t: Task, kind: str, state: str):
                                   bump_version=(state == 'approved'))
         if new == text:
             return None, None
-        target.write_text(new, encoding='utf-8')
+        atomic_write_text(target, new)
         return text, target
     except OSError:
         return None, None
@@ -778,7 +779,7 @@ def _restore_doc_info(saved):
     orig_text, orig_target = saved
     if orig_text is not None and orig_target is not None:
         with contextlib.suppress(OSError):
-            orig_target.write_text(orig_text, encoding='utf-8')
+            atomic_write_text(orig_target, orig_text)
 
 
 def _quality_gate_check(db, t, kind, state, task_id, forced, qgate_off, restore):

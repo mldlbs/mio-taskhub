@@ -27,6 +27,8 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from mio_taskhub.atomic import atomic_write_text
+
 from mio_taskhub.scheduling.scheduler import Scheduler
 
 logger = logging.getLogger("mio_taskhub.mio_runtime")
@@ -268,10 +270,9 @@ def observer_start() -> dict:
                         [*list(cmd), "observer", "serve", "--base-dir", base],
                         stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                         creationflags=_CREATE_NO_WINDOW, cwd=str(Path.cwd()))
-                (home() / "research_hub.json").write_text(
-                    json.dumps({"pid": proc.pid,
-                                "started_at": datetime.now().isoformat(timespec="seconds")}),
-                    encoding="utf-8")
+                atomic_write_text(home() / "research_hub.json",
+                                  json.dumps({"pid": proc.pid,
+                                              "started_at": datetime.now().isoformat(timespec="seconds")}))
                 out["started"].append("research")
                 time.sleep(1.5)
             except Exception as e:

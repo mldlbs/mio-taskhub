@@ -6,6 +6,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlmodel import Session, select
 
+from mio_taskhub.atomic import atomic_write_text
 from mio_taskhub.db import get_session
 from mio_taskhub.dependency import normalize_depends
 from mio_taskhub.models import Task, TaskState
@@ -24,9 +25,9 @@ def _save_night_plan(payload: dict) -> dict:
     PLAN_DIR.mkdir(parents=True, exist_ok=True)
     saved = {**payload, "generated_at": datetime.now(timezone.utc).isoformat()}
     text = json.dumps(saved, ensure_ascii=False, indent=2)
-    PLAN_LATEST.write_text(text, encoding="utf-8")
+    atomic_write_text(PLAN_LATEST, text)
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-    (PLAN_DIR / f"plan_{ts}.json").write_text(text, encoding="utf-8")
+    atomic_write_text(PLAN_DIR / f"plan_{ts}.json", text)
     return saved
 
 

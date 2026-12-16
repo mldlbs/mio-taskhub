@@ -16,6 +16,8 @@ import threading
 from datetime import date, datetime
 from pathlib import Path
 
+from mio_taskhub.atomic import atomic_write_text
+
 logger = logging.getLogger("night_runner")
 
 CONFIG_PATH = Path(os.path.expanduser("~/.mio_taskhub")) / "night_runner.json"
@@ -151,7 +153,8 @@ def save_config(cfg: dict) -> dict:
     for a in clean["agents"]:
         validate_command(str(a.get("command") or ""))
     CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
-    CONFIG_PATH.write_text(json.dumps(clean, ensure_ascii=False, indent=2), encoding="utf-8")
+    atomic_write_text(CONFIG_PATH,
+                      json.dumps(clean, ensure_ascii=False, indent=2))
     return clean
 
 
