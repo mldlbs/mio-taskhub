@@ -1,6 +1,6 @@
 """Tests for read-only failure-aware task graph recovery previews."""
 from fastapi.testclient import TestClient
-from sqlmodel import Session
+from sqlmodel import Session, select
 
 from mio_taskhub.db import engine
 from mio_taskhub.main import app
@@ -37,7 +37,7 @@ def test_preview_finds_transitive_impact_and_protects_completed_and_active_nodes
     unrelated = _mk("unrelated")
 
     with Session(engine) as db:
-        preview = build_recovery_preview(db.query(Task).all(), failed)
+        preview = build_recovery_preview(db.exec(select(Task)).all(), failed)
 
     by_id = {item["id"]: item for item in preview["affected"]}
     assert set(by_id) == {queued, completed, active}
@@ -65,7 +65,7 @@ def test_preview_stops_on_cycle_and_reports_missing_dependencies():
         root.depends_on = [child]
         db.add(root)
         db.commit()
-        preview = build_recovery_preview(db.query(Task).all(), failed)
+        preview = build_recovery_preview(db.exec(select(Task)).all(), failed)
 
     assert preview["strategy"] == "stop_and_inspect"
     codes = {item["code"] for item in preview["hazards"]}
@@ -80,15 +80,15 @@ def test_preview_fingerprint_is_stable_and_tracks_graph_state():
     failed = _mk("failed", state=TaskState.FAILED, stage=TaskStage.IMPLEMENTING)
     child = _mk("child", deps=[failed])
     with Session(engine) as db:
-        first = build_recovery_preview(db.query(Task).all(), failed)
-        second = build_recovery_preview(db.query(Task).all(), failed)
+        first = build_recovery_preview(db.exec(select(Task)).all(), failed)
+        second = build_recovery_preview(db.exec(select(Task)).all(), failed)
         assert first["plan_fingerprint"] == second["plan_fingerprint"]
         task = db.get(Task, child)
         task.state = TaskState.RUNNING
         task.stage = TaskStage.IMPLEMENTING
         db.add(task)
         db.commit()
-        third = build_recovery_preview(db.query(Task).all(), failed)
+        third = build_recovery_preview(db.exec(select(Task)).all(), failed)
 
     assert third["plan_fingerprint"] != first["plan_fingerprint"]
 

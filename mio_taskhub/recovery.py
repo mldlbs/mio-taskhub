@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections import deque
-from typing import Iterable
+from collections.abc import Iterable
 
 from mio_taskhub.dependency import dependency_satisfied, task_deps
 from mio_taskhub.models import TaskStage, TaskState
