@@ -276,6 +276,9 @@ app.include_router(templates.router, prefix="/api/v1", tags=["tasks"])
 app.include_router(reviews.router, prefix="/api/v1", tags=["reviews"])
 app.include_router(task_stages.router, prefix="/api/v1", tags=["tasks"])
 app.include_router(task_graph.router, prefix="/api/v1", tags=["tasks"])
+from mio_taskhub.api import recovery
+
+app.include_router(recovery.router, prefix="/api/v1", tags=["tasks"])
 app.include_router(task_subtasks.router, prefix="/api/v1", tags=["tasks"])
 # hall 必须在 tasks 之前注册：两者同前缀 /tasks，顺序决定 /tasks/hall 会不会
 # 被 /tasks/{task_id} 抢先匹配（FastAPI 按注册顺序匹配路由）。
