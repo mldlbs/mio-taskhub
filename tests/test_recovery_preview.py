@@ -112,3 +112,19 @@ def test_recovery_preview_endpoint_is_read_only_and_rejects_non_failed_roots():
 def test_recovery_preview_endpoint_returns_404_for_missing_task():
     response = client.get("/api/v1/tasks/not-a-task/recovery-preview")
     assert response.status_code == 404
+
+
+def test_cancelled_descendants_are_reported_but_never_reopened_automatically():
+    failed = _mk("failed", state=TaskState.FAILED, stage=TaskStage.IMPLEMENTING)
+    cancelled = _mk(
+        "cancelled",
+        state=TaskState.CANCELLED,
+        stage=TaskStage.CANCELLED,
+        deps=[failed],
+    )
+    with Session(engine) as db:
+        preview = build_recovery_preview(db.exec(select(Task)).all(), failed)
+
+    item = next(item for item in preview["affected"] if item["id"] == cancelled)
+    assert item["action"] == "exclude_cancelled"
+    assert preview["summary"]["cancelled_excluded"] == 1
