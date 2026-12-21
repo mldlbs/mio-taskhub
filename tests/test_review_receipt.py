@@ -8,7 +8,9 @@ from sqlmodel import Session, SQLModel
 
 from mio_taskhub.migrations import run_migrations
 from mio_taskhub.models import Task, TaskReview
-from mio_taskhub.review_receipt import (\n    capture_review_receipt, evaluate_review_receipt, enforce_latest_review_receipt,\n)
+from mio_taskhub.review_receipt import (
+    capture_review_receipt, evaluate_review_receipt, enforce_latest_review_receipt,
+)
 
 
 def _git(root, *args):
@@ -112,7 +114,7 @@ def test_block_gate_rejects_unbound_legacy_review(tmp_path, monkeypatch):
 
 
 def test_block_gate_accepts_current_valid_receipt(tmp_path, monkeypatch):
-    root, task = _repo(tmp_path)
+    _, task = _repo(tmp_path)
     engine = create_engine(f"sqlite:///{tmp_path / 'valid-gate.db'}")
     SQLModel.metadata.create_all(engine)
     receipt = capture_review_receipt(task)
