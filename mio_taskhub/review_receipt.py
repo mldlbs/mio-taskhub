@@ -1,6 +1,6 @@
 """Commit-bound Review Receipt.
 
-This receipt binds an approval to an exact Git HEAD, merge-base and registered
+This receipt binds an approval to an exact Git HEAD, base-ref HEAD and registered
 specification-document fingerprint. It is provenance metadata, not proof that
 tests were independently executed.
 """
@@ -58,7 +58,8 @@ def _unbound(reason: str) -> dict[str, Any]:
     }
 
 
-def _base_ref(root: Path, head: str) -> str | None:
+def _base_snapshot(root: Path, head: str) -> tuple[str, str, str] | None:
+    """Return base ref, its current HEAD and merge-base for scope calculation."""
     upstream = _git(root, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}")
     candidates = [upstream] if upstream else []
     origin_head = _git(root, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD")
@@ -68,11 +69,11 @@ def _base_ref(root: Path, head: str) -> str | None:
     for ref in dict.fromkeys(candidates):
         if not ref:
             continue
-        base = _git(root, "merge-base", head, ref)
-        if base:
-            return base
+        base_commit = _git(root, "rev-parse", "--verify", ref)
+        merge_base = _git(root, "merge-base", head, ref)
+        if base_commit and merge_base:
+            return ref, base_commit, merge_base
     return None
-
 
 def _spec_fingerprint(task: Any) -> str | None:
     entries = []
@@ -106,13 +107,14 @@ def capture_review_receipt(task: Any) -> dict[str, Any]:
         return _unbound("git_status_unavailable")
     if status:
         return _unbound("dirty_worktree")
-    base = _base_ref(root, head)
-    if not base:
+    base_snapshot = _base_snapshot(root, head)
+    if not base_snapshot:
         return _unbound("base_ref_unavailable")
+    _base_ref_name, base_commit, merge_base = base_snapshot
     spec_fp = _spec_fingerprint(task)
     if spec_fp is None:
         return _unbound("spec_document_unavailable")
-    names_raw = _git(root, "diff", "--name-only", "--no-renames", f"{base}...{head}")
+    names_raw = _git(root, "diff", "--name-only", "--no-renames", f"{merge_base}...{head}")
     if names_raw is None:
         return _unbound("review_scope_unavailable")
     scope = sorted({line.strip().replace("\\", "/") for line in names_raw.splitlines() if line.strip()})
@@ -123,7 +125,7 @@ def capture_review_receipt(task: Any) -> dict[str, Any]:
         "receipt_status": "bound",
         "receipt_reason": "",
         "target_commit": head,
-        "base_commit": base,
+        "base_commit": base_commit,
         "spec_fingerprint": spec_fp,
         "scope_fingerprint": scope_fp,
         "review_scope": scope,
