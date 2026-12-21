@@ -61,11 +61,11 @@ def _unbound(reason: str) -> dict[str, Any]:
 def _base_snapshot(root: Path, head: str) -> tuple[str, str, str] | None:
     """Return base ref, its current HEAD and merge-base for scope calculation."""
     upstream = _git(root, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}")
-    candidates = [upstream] if upstream else []
     origin_head = _git(root, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD")
-    if origin_head:
-        candidates.append(origin_head)
+    candidates = [origin_head] if origin_head else []
     candidates.extend(("origin/main", "origin/master"))
+    if upstream:
+        candidates.append(upstream)
     for ref in dict.fromkeys(candidates):
         if not ref:
             continue
@@ -110,7 +110,7 @@ def capture_review_receipt(task: Any) -> dict[str, Any]:
     base_snapshot = _base_snapshot(root, head)
     if not base_snapshot:
         return _unbound("base_ref_unavailable")
-    _base_ref_name, base_commit, merge_base = base_snapshot
+    _base_ref, base_commit, merge_base = base_snapshot
     spec_fp = _spec_fingerprint(task)
     if spec_fp is None:
         return _unbound("spec_document_unavailable")
