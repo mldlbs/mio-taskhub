@@ -75,6 +75,7 @@ def _base_snapshot(root: Path, head: str) -> tuple[str, str, str] | None:
             return ref, base_commit, merge_base
     return None
 
+
 def _spec_fingerprint(task: Any) -> str | None:
     entries = []
     for kind in _SPEC_KINDS:
@@ -132,7 +133,9 @@ def capture_review_receipt(task: Any) -> dict[str, Any]:
     }
 
 
-def evaluate_review_receipt(task: Any, review: TaskReview, current_snapshot: dict[str, Any] | None = None) -> dict[str, Any]:
+def evaluate_review_receipt(
+    task: Any, review: TaskReview, current_snapshot: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Recompute current provenance and compare it with the immutable review snapshot."""
     stored = {
         "receipt_version": getattr(review, "receipt_version", None),
