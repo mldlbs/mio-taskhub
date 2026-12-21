@@ -384,6 +384,7 @@ def _migrate_task_review_receipt(conn):
         "base_commit": "VARCHAR(40)",
         "spec_fingerprint": "VARCHAR(71)",
         "scope_fingerprint": "VARCHAR(71)",
+        "verification_receipt_id": "VARCHAR(64)",
         "review_scope": "JSON",
     }
     for name, ddl in additions.items():
