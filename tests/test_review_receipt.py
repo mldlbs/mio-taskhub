@@ -1,6 +1,8 @@
 """Commit-bound Review Receipt tests."""
 import subprocess
 
+import pytest
+from fastapi import HTTPException
 from sqlalchemy import create_engine, inspect
 from sqlmodel import Session, SQLModel
 
@@ -43,7 +45,7 @@ def test_receipt_is_bound_and_valid_for_same_snapshot(tmp_path):
 
 
 def test_new_commit_makes_receipt_stale(tmp_path):
-    root, task = _repo(tmp_path)
+    _, task = _repo(tmp_path)
     review = TaskReview(task_id="t1", decision="approve", **capture_review_receipt(task))
     (root / "implementation.py").write_text("VALUE = 2\n", encoding="utf-8")
     _git(root, "add", "implementation.py")
@@ -103,13 +105,10 @@ def test_block_gate_rejects_unbound_legacy_review(tmp_path, monkeypatch):
         db.add(TaskReview(task_id="t1", decision="approve", summary="legacy"))
         db.commit()
         monkeypatch.setenv("MIO_REVIEW_RECEIPT_GATE", "block")
-        try:
+        with pytest.raises(HTTPException) as exc_info:
             enforce_latest_review_receipt(db, task)
-        except Exception as exc:
-            assert getattr(exc, "status_code", None) == 422
-            assert exc.detail["code"] == "review.receipt_invalid"
-        else:
-            raise AssertionError("block mode must reject an unbound review")
+        assert exc_info.value.status_code == 422
+        assert exc_info.value.detail["code"] == "review.receipt_invalid"
 
 
 def test_block_gate_accepts_current_valid_receipt(tmp_path, monkeypatch):
