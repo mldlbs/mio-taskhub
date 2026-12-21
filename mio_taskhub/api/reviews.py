@@ -8,6 +8,7 @@ from mio_taskhub.db import get_session
 from mio_taskhub.doc_paths import doc_path_of
 from mio_taskhub.events import emit_event
 from mio_taskhub.models import Run, Task, TaskReview, TaskStage
+from mio_taskhub.review_receipt import capture_review_receipt, evaluate_review_receipt
 from mio_taskhub.utils import _now
 
 router = APIRouter(prefix="/tasks", tags=["reviews"])
@@ -65,6 +66,7 @@ def list_reviews(task_id: str, db: Session = Depends(get_session)):
             "reviewer_verified": bool(getattr(r, "reviewer_verified", False)),
             "verified_run_id": getattr(r, "verified_run_id", None),
             "review_duration_sec": r.review_duration_sec,
+            "receipt": evaluate_review_receipt(t, r),
             "created_at": r.created_at.isoformat() if r.created_at else None,
         }
         for r in reviews
@@ -164,6 +166,7 @@ def submit_review(task_id: str, body: dict, request: Request = None,  # noqa: C9
         if now.tzinfo is None:
             now = now.replace(tzinfo=timezone.utc)
         duration_sec = int((now - started).total_seconds())
+    receipt = capture_review_receipt(t) if decision == "approve" else {}
     review = TaskReview(
         task_id=task_id,
         decision=decision,
@@ -175,6 +178,7 @@ def submit_review(task_id: str, body: dict, request: Request = None,  # noqa: C9
         reviewer_verified=reviewer_verified,
         verified_run_id=verified_run_id,
         review_duration_sec=duration_sec,
+        **receipt,
     )
     db.add(review)
     if decision == "approve":
