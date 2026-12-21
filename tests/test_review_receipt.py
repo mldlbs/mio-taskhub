@@ -2,11 +2,11 @@
 import subprocess
 
 from sqlalchemy import create_engine, inspect
-from sqlmodel import SQLModel
+from sqlmodel import Session, SQLModel
 
 from mio_taskhub.migrations import run_migrations
 from mio_taskhub.models import Task, TaskReview
-from mio_taskhub.review_receipt import capture_review_receipt, evaluate_review_receipt
+from mio_taskhub.review_receipt import (\n    capture_review_receipt, evaluate_review_receipt, enforce_latest_review_receipt,\n)
 
 
 def _git(root, *args):
@@ -91,5 +91,36 @@ def test_receipt_migration_is_idempotent(tmp_path):
     columns = {c["name"] for c in inspect(engine).get_columns("taskreview")}
     assert {
         "receipt_version", "receipt_status", "receipt_reason", "target_commit",
-        "base_commit", "spec_fingerprint", "scope_fingerprint", "review_scope",
+        "base_commit", "spec_fingerprint", "scope_fingerprint", "verification_receipt_id", "review_scope",
     } <= columns
+
+
+def test_block_gate_rejects_unbound_legacy_review(tmp_path, monkeypatch):
+    engine = create_engine(f"sqlite:///{tmp_path / 'gate.db'}")
+    SQLModel.metadata.create_all(engine)
+    task = Task(id="t1", title="gate", workspace=str(tmp_path))
+    with Session(engine) as db:
+        db.add(TaskReview(task_id="t1", decision="approve", summary="legacy"))
+        db.commit()
+        monkeypatch.setenv("MIO_REVIEW_RECEIPT_GATE", "block")
+        try:
+            enforce_latest_review_receipt(db, task)
+        except Exception as exc:
+            assert getattr(exc, "status_code", None) == 422
+            assert exc.detail["code"] == "review.receipt_invalid"
+        else:
+            raise AssertionError("block mode must reject an unbound review")
+
+
+def test_block_gate_accepts_current_valid_receipt(tmp_path, monkeypatch):
+    root, task = _repo(tmp_path)
+    engine = create_engine(f"sqlite:///{tmp_path / 'valid-gate.db'}")
+    SQLModel.metadata.create_all(engine)
+    receipt = capture_review_receipt(task)
+    assert receipt["receipt_status"] == "bound"
+    task.id = "t1"
+    with Session(engine) as db:
+        db.add(TaskReview(task_id="t1", decision="approve", **receipt))
+        db.commit()
+        monkeypatch.setenv("MIO_REVIEW_RECEIPT_GATE", "block")
+        assert enforce_latest_review_receipt(db, task)["status"] == "valid"
