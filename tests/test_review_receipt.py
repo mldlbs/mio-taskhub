@@ -9,7 +9,9 @@ from sqlmodel import Session, SQLModel
 from mio_taskhub.migrations import run_migrations
 from mio_taskhub.models import Task, TaskReview
 from mio_taskhub.review_receipt import (
-    capture_review_receipt, evaluate_review_receipt, enforce_latest_review_receipt,
+    capture_review_receipt,
+    enforce_latest_review_receipt,
+    evaluate_review_receipt,
 )
 
 
@@ -47,7 +49,7 @@ def test_receipt_is_bound_and_valid_for_same_snapshot(tmp_path):
 
 
 def test_new_commit_makes_receipt_stale(tmp_path):
-    _, task = _repo(tmp_path)
+    root, task = _repo(tmp_path)
     review = TaskReview(task_id="t1", decision="approve", **capture_review_receipt(task))
     (root / "implementation.py").write_text("VALUE = 2\n", encoding="utf-8")
     _git(root, "add", "implementation.py")
@@ -71,6 +73,7 @@ def test_base_branch_advance_makes_receipt_stale(tmp_path):
     assert result["status"] == "stale"
     assert result["reason"] == "base_commit_changed"
 
+
 def test_external_spec_change_makes_receipt_stale(tmp_path):
     _, task = _repo(tmp_path)
     external_spec = tmp_path / "external-spec.md"
@@ -81,6 +84,7 @@ def test_external_spec_change_makes_receipt_stale(tmp_path):
     result = evaluate_review_receipt(task, review)
     assert result["status"] == "stale"
     assert result["reason"] == "spec_fingerprint_changed"
+
 
 def test_dirty_worktree_invalidates_receipt(tmp_path):
     root, task = _repo(tmp_path)
