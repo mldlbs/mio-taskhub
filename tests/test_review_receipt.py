@@ -71,6 +71,17 @@ def test_base_branch_advance_makes_receipt_stale(tmp_path):
     assert result["status"] == "stale"
     assert result["reason"] == "base_commit_changed"
 
+def test_external_spec_change_makes_receipt_stale(tmp_path):
+    root, task = _repo(tmp_path)
+    external_spec = tmp_path / "external-spec.md"
+    external_spec.write_text("# External v1\n", encoding="utf-8")
+    task.doc_paths = {"spec": str(external_spec)}
+    review = TaskReview(task_id="t1", decision="approve", **capture_review_receipt(task))
+    external_spec.write_text("# External v2\n", encoding="utf-8")
+    result = evaluate_review_receipt(task, review)
+    assert result["status"] == "stale"
+    assert result["reason"] == "spec_fingerprint_changed"
+
 def test_dirty_worktree_invalidates_receipt(tmp_path):
     root, task = _repo(tmp_path)
     review = TaskReview(task_id="t1", decision="approve", **capture_review_receipt(task))
