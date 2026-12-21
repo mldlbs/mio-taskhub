@@ -53,6 +53,20 @@ def test_new_commit_makes_receipt_stale(tmp_path):
     assert result["reason"] == "target_commit_changed"
 
 
+def test_base_branch_advance_makes_receipt_stale(tmp_path):
+    root, task = _repo(tmp_path)
+    review = TaskReview(task_id="t1", decision="approve", **capture_review_receipt(task))
+    _git(root, "checkout", "main")
+    (root / "base-change.txt").write_text("base moved\n", encoding="utf-8")
+    _git(root, "add", "base-change.txt")
+    _git(root, "commit", "-m", "advance base")
+    new_base = _git(root, "rev-parse", "HEAD")
+    _git(root, "update-ref", "refs/remotes/origin/main", new_base)
+    _git(root, "checkout", "feature")
+    result = evaluate_review_receipt(task, review)
+    assert result["status"] == "stale"
+    assert result["reason"] == "base_commit_changed"
+
 def test_dirty_worktree_invalidates_receipt(tmp_path):
     root, task = _repo(tmp_path)
     review = TaskReview(task_id="t1", decision="approve", **capture_review_receipt(task))
