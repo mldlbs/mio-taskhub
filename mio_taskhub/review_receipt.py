@@ -155,7 +155,8 @@ def evaluate_review_receipt(task: Any, review: TaskReview, current_snapshot: dic
             return {"status": "stale", "reason": f"{key}_changed",
                     "expected": stored[key], "current": current[key]}
     return {"status": "valid", "reason": "", "target_commit": stored["target_commit"],
-            "base_commit": stored["base_commit"]}
+            "base_commit": stored["base_commit"],
+            "verification_receipt_id": getattr(review, "verification_receipt_id", None)}
 
 
 def enforce_latest_review_receipt(db: Any, task: Any) -> dict[str, Any]:
