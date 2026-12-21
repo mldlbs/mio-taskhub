@@ -132,7 +132,7 @@ def capture_review_receipt(task: Any) -> dict[str, Any]:
     }
 
 
-def evaluate_review_receipt(task: Any, review: TaskReview) -> dict[str, Any]:
+def evaluate_review_receipt(task: Any, review: TaskReview, current_snapshot: dict[str, Any] | None = None) -> dict[str, Any]:
     """Recompute current provenance and compare it with the immutable review snapshot."""
     stored = {
         "receipt_version": getattr(review, "receipt_version", None),
@@ -145,7 +145,7 @@ def evaluate_review_receipt(task: Any, review: TaskReview) -> dict[str, Any]:
     }
     if stored["receipt_status"] != "bound" or stored["receipt_version"] != RECEIPT_VERSION:
         return {"status": "unbound", "reason": stored["receipt_reason"] or "legacy_or_unbound"}
-    current = capture_review_receipt(task)
+    current = current_snapshot if current_snapshot is not None else capture_review_receipt(task)
     if current["receipt_status"] != "bound":
         reason = current["receipt_reason"]
         status = "stale" if reason == "dirty_worktree" else "workspace_unavailable"
