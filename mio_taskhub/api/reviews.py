@@ -192,4 +192,5 @@ def submit_review(task_id: str, body: dict, request: Request = None,  # noqa: C9
     return {
         "id": review.id, "decision": decision,
         "review_duration_sec": duration_sec,
+        "receipt": evaluate_review_receipt(t, review) if decision == "approve" else None,
     }
