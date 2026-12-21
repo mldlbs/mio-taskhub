@@ -437,7 +437,9 @@ def _check_child_stage(t: Task, dst: TaskStage):
 def _check_done_gate(t: Task, db: Session):
     """Phase 1：done 统一完成校验（warn 只返回问题，block 抛错）。"""
     from mio_taskhub.completion_gate import GateError, check_done
+    from mio_taskhub.review_receipt import enforce_latest_review_receipt
     try:
+        enforce_latest_review_receipt(db, t)
         return check_done(db, t)
     except GateError as exc:
         raise HTTPException(exc.status, detail=exc.as_detail())

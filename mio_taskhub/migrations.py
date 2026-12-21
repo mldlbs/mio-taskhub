@@ -27,6 +27,7 @@ def run_migrations(target_engine=None):  # noqa: C901
             _migrate_run_token(conn)
         if "taskreview" in tables:
             _migrate_task_review_identity(conn)
+            _migrate_task_review_receipt(conn)
         if "idea" in tables:
             _migrate_idea(conn)
             _migrate_idea_assumption_link(conn)
@@ -370,6 +371,25 @@ def _migrate_task_review_identity(conn):
         conn.execute(text("ALTER TABLE taskreview ADD COLUMN reviewer_verified BOOLEAN DEFAULT 0"))
     if "verified_run_id" not in cols:
         conn.execute(text("ALTER TABLE taskreview ADD COLUMN verified_run_id VARCHAR(32)"))
+
+
+def _migrate_task_review_receipt(conn):
+    """Commit-bound Review Receipt columns; legacy reviews remain explicitly unbound."""
+    cols = {c["name"] for c in inspect(conn).get_columns("taskreview")}
+    additions = {
+        "receipt_version": "INTEGER",
+        "receipt_status": "VARCHAR NOT NULL DEFAULT 'unbound'",
+        "receipt_reason": "VARCHAR NOT NULL DEFAULT ''",
+        "target_commit": "VARCHAR(40)",
+        "base_commit": "VARCHAR(40)",
+        "spec_fingerprint": "VARCHAR(71)",
+        "scope_fingerprint": "VARCHAR(71)",
+        "verification_receipt_id": "VARCHAR(64)",
+        "review_scope": "JSON",
+    }
+    for name, ddl in additions.items():
+        if name not in cols:
+            conn.execute(text(f"ALTER TABLE taskreview ADD COLUMN {name} {ddl}"))
 
 
 def _migrate_run_token(conn):

@@ -249,6 +249,16 @@ class TaskReview(SQLModel, table=True):
     reviewer_verified: bool = Field(default=False, sa_column_kwargs={"server_default": "0"})
     verified_run_id: str | None = None  # 验证通过时对应的 run id（审计回溯）
     review_duration_sec: int | None = None  # 从 review_started_at 到本次审阅的秒数
+    # Commit-bound Review Receipt：只绑定评审时的代码/规格快照，不代表测试已由服务端执行。
+    receipt_version: int | None = None
+    receipt_status: str = Field(default="unbound", index=True)
+    receipt_reason: str = ""
+    target_commit: str | None = None
+    base_commit: str | None = None
+    spec_fingerprint: str | None = None
+    scope_fingerprint: str | None = None
+    verification_receipt_id: str | None = None
+    review_scope: list = Field(default_factory=list, sa_column=Column(JSON))
     created_at: datetime = Field(default_factory=_now)
 
 class ReadEvidence(SQLModel, table=True):
