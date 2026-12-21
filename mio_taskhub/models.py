@@ -257,6 +257,7 @@ class TaskReview(SQLModel, table=True):
     base_commit: str | None = None
     spec_fingerprint: str | None = None
     scope_fingerprint: str | None = None
+    verification_receipt_id: str | None = None
     review_scope: list = Field(default_factory=list, sa_column=Column(JSON))
     created_at: datetime = Field(default_factory=_now)
 
