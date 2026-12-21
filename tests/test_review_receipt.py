@@ -1,0 +1,81 @@
+"""Commit-bound Review Receipt tests."""
+import subprocess
+
+from sqlalchemy import create_engine, inspect
+from sqlmodel import SQLModel
+
+from mio_taskhub.migrations import run_migrations
+from mio_taskhub.models import Task, TaskReview
+from mio_taskhub.review_receipt import capture_review_receipt, evaluate_review_receipt
+
+
+def _git(root, *args):
+    return subprocess.run(["git", "-C", str(root), *args], check=True,
+                          capture_output=True, text=True).stdout.strip()
+
+
+def _repo(tmp_path):
+    root = tmp_path / "workspace"
+    root.mkdir()
+    _git(root, "init", "-b", "main")
+    _git(root, "config", "user.email", "receipt-test@example.invalid")
+    _git(root, "config", "user.name", "Receipt Test")
+    (root / "spec.md").write_text("# Spec v1\n", encoding="utf-8")
+    _git(root, "add", "spec.md")
+    _git(root, "commit", "-m", "initial spec")
+    base = _git(root, "rev-parse", "HEAD")
+    _git(root, "update-ref", "refs/remotes/origin/main", base)
+    _git(root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+    _git(root, "checkout", "-b", "feature")
+    (root / "implementation.py").write_text("VALUE = 1\n", encoding="utf-8")
+    _git(root, "add", "implementation.py")
+    _git(root, "commit", "-m", "implement feature")
+    task = Task(title="receipt-test", workspace=str(root), doc_paths={"spec": "spec.md"})
+    return root, task
+
+
+def test_receipt_is_bound_and_valid_for_same_snapshot(tmp_path):
+    _, task = _repo(tmp_path)
+    receipt = capture_review_receipt(task)
+    review = TaskReview(task_id="t1", decision="approve", **receipt)
+    assert receipt["receipt_status"] == "bound"
+    assert evaluate_review_receipt(task, review)["status"] == "valid"
+
+
+def test_new_commit_makes_receipt_stale(tmp_path):
+    root, task = _repo(tmp_path)
+    review = TaskReview(task_id="t1", decision="approve", **capture_review_receipt(task))
+    (root / "implementation.py").write_text("VALUE = 2\n", encoding="utf-8")
+    _git(root, "add", "implementation.py")
+    _git(root, "commit", "-m", "change implementation")
+    result = evaluate_review_receipt(task, review)
+    assert result["status"] == "stale"
+    assert result["reason"] == "target_commit_changed"
+
+
+def test_dirty_worktree_invalidates_receipt(tmp_path):
+    root, task = _repo(tmp_path)
+    review = TaskReview(task_id="t1", decision="approve", **capture_review_receipt(task))
+    (root / "implementation.py").write_text("VALUE = dirty\n", encoding="utf-8")
+    result = evaluate_review_receipt(task, review)
+    assert result["status"] == "stale"
+    assert result["reason"] == "dirty_worktree"
+
+
+def test_missing_git_workspace_is_unbound(tmp_path):
+    task = Task(title="no-git", workspace=str(tmp_path))
+    receipt = capture_review_receipt(task)
+    assert receipt["receipt_status"] == "unbound"
+    assert receipt["receipt_reason"] == "git_repository_unavailable"
+
+
+def test_receipt_migration_is_idempotent(tmp_path):
+    engine = create_engine(f"sqlite:///{tmp_path / 'receipt.db'}")
+    SQLModel.metadata.create_all(engine)
+    run_migrations(engine)
+    run_migrations(engine)
+    columns = {c["name"] for c in inspect(engine).get_columns("taskreview")}
+    assert {
+        "receipt_version", "receipt_status", "receipt_reason", "target_commit",
+        "base_commit", "spec_fingerprint", "scope_fingerprint", "review_scope",
+    } <= columns
