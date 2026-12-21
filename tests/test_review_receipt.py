@@ -72,7 +72,7 @@ def test_base_branch_advance_makes_receipt_stale(tmp_path):
     assert result["reason"] == "base_commit_changed"
 
 def test_external_spec_change_makes_receipt_stale(tmp_path):
-    root, task = _repo(tmp_path)
+    _, task = _repo(tmp_path)
     external_spec = tmp_path / "external-spec.md"
     external_spec.write_text("# External v1\n", encoding="utf-8")
     task.doc_paths = {"spec": str(external_spec)}
