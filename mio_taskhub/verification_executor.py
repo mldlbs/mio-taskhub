@@ -9,7 +9,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import shutil
 import signal
 import stat
 import subprocess
@@ -67,7 +66,14 @@ class VerificationProfile:
         if not 0 <= self.max_output_bytes <= MAX_CAPTURE_BYTES:
             raise VerificationError("profile_output_limit_out_of_range")
         for key, value in (self.env or {}).items():
-            if not key or "=" in key or "\x00" in key or "\x00" in value:
+            if (
+                not isinstance(key, str)
+                or not isinstance(value, str)
+                or not key
+                or "=" in key
+                or "\x00" in key
+                or "\x00" in value
+            ):
                 raise VerificationError("profile_env_invalid")
 
 
@@ -278,6 +284,7 @@ def execute_profile(
             env=_minimal_environment(profile.env),
             **kwargs,
         )
+        assert proc.stdout is not None and proc.stderr is not None
         out_capture = _BoundedCapture(proc.stdout, profile.max_output_bytes)
         err_capture = _BoundedCapture(proc.stderr, profile.max_output_bytes)
         out_capture.start()
