@@ -194,7 +194,7 @@ def capture_workspace_snapshot(
     *,
     exclude_paths: tuple[str, ...] = (),
 ) -> WorkspaceSnapshot:
-    """Fingerprint HEAD + all tracked files + non-ignored untracked files.
+    """Fingerprint HEAD, Git index, tracked files, and all untracked files.
 
     Ignored and non-ignored untracked files are both included. Any incomplete
     scan, symlink, limit breach or git error raises VerificationError; callers
