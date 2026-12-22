@@ -54,6 +54,8 @@ class VerificationProfile:
     timeout_seconds: int = DEFAULT_TIMEOUT_SECONDS
     env: Mapping[str, str] | None = None
     max_output_bytes: int = MAX_CAPTURE_BYTES
+    # Exact trusted paths for generated outputs only; never accept from an Agent.
+    snapshot_excludes: tuple[str, ...] = ()
 
     def validate(self) -> None:
         if not self.profile_id or not self.argv or any(not isinstance(x, str) or not x for x in self.argv):
@@ -65,6 +67,16 @@ class VerificationProfile:
             raise VerificationError("profile_timeout_out_of_range")
         if not 0 <= self.max_output_bytes <= MAX_CAPTURE_BYTES:
             raise VerificationError("profile_output_limit_out_of_range")
+        for relative in self.snapshot_excludes:
+            parts = relative.split("/")
+            if (
+                not relative
+                or relative.startswith("/")
+                or "\\" in relative
+                or ":" in parts[0]
+                or any(part in ("", ".", "..") for part in parts)
+            ):
+                raise VerificationError("profile_snapshot_exclude_invalid")
         for key, value in (self.env or {}).items():
             if (
                 not isinstance(key, str)
@@ -177,7 +189,11 @@ def _entry_digest(root: Path, relative: str, *, tracked: bool) -> tuple[str, int
     return digest.hexdigest(), size
 
 
-def capture_workspace_snapshot(workspace: str | os.PathLike[str]) -> WorkspaceSnapshot:
+def capture_workspace_snapshot(
+    workspace: str | os.PathLike[str],
+    *,
+    exclude_paths: tuple[str, ...] = (),
+) -> WorkspaceSnapshot:
     """Fingerprint HEAD + all tracked files + non-ignored untracked files.
 
     Ignored and non-ignored untracked files are both included. Any incomplete
@@ -193,7 +209,15 @@ def capture_workspace_snapshot(workspace: str | os.PathLike[str]) -> WorkspaceSn
     index_state = _git(root, "ls-files", "--stage", "-z")
     tracked_paths = {item for item in tracked.split("\x00") if item}
     untracked_paths = {item for item in untracked.split("\x00") if item}
-    paths = tracked_paths | untracked_paths
+    excluded = set(exclude_paths)
+    for relative in tracked_paths:
+        if any(relative == item or relative.startswith(item + "/") for item in excluded):
+            raise VerificationError("snapshot_exclude_contains_tracked_file")
+    included_untracked = {
+        relative for relative in untracked_paths
+        if not any(relative == item or relative.startswith(item + "/") for item in excluded)
+    }
+    paths = tracked_paths | included_untracked
     if len(paths) > MAX_SNAPSHOT_FILES:
         raise VerificationError("snapshot_file_count_limit")
     digest = hashlib.sha256()
@@ -201,6 +225,9 @@ def capture_workspace_snapshot(workspace: str | os.PathLike[str]) -> WorkspaceSn
     digest.update(b"\x00")
     digest.update(index_state.encode("utf-8", "surrogateescape"))
     digest.update(b"\x00")
+    for relative in sorted(excluded):
+        digest.update(relative.encode("utf-8", "surrogateescape"))
+        digest.update(b"\x00")
     total_bytes = 0
     for relative in sorted(paths):
         file_digest, size = _entry_digest(root, relative, tracked=relative in tracked_paths)
@@ -281,7 +308,7 @@ def execute_profile(
 ) -> VerificationResult:
     """Run one trusted profile and bind the result to stable before/after snapshots."""
     profile.validate()
-    before = capture_workspace_snapshot(workspace)
+    before = capture_workspace_snapshot(workspace, exclude_paths=profile.snapshot_excludes)
     execution_id = str(uuid.uuid4())
     started = time.monotonic()
     proc = None
@@ -353,7 +380,7 @@ def execute_profile(
             failure_code = "output_capture_incomplete"
 
     try:
-        after = capture_workspace_snapshot(before.root)
+        after = capture_workspace_snapshot(before.root, exclude_paths=profile.snapshot_excludes)
     except VerificationError:
         after_fingerprint = ""
         status = "stale"
