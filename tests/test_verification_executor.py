@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -46,6 +47,16 @@ def test_snapshot_changes_for_tracked_and_untracked_files(tmp_path: Path):
     (root / "new.txt").write_text("new\n", encoding="utf-8")
     untracked_added = capture_workspace_snapshot(root)
     assert untracked_added.fingerprint != tracked_changed.fingerprint
+
+
+def test_snapshot_includes_executable_mode_changes(tmp_path: Path):
+    if os.name != "posix":
+        pytest.skip("POSIX executable mode semantics")
+    root = _repo(tmp_path)
+    before = capture_workspace_snapshot(root)
+    (root / "tracked.txt").chmod(0o755)
+    after = capture_workspace_snapshot(root)
+    assert after.fingerprint != before.fingerprint
 
 
 def test_snapshot_records_deleted_tracked_files(tmp_path: Path):
