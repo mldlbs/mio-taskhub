@@ -11,6 +11,7 @@ from mio_taskhub.verification_executor import (
     VerificationProfile,
     capture_workspace_snapshot,
     execute_profile,
+    _git,
 )
 
 
@@ -63,6 +64,22 @@ def test_snapshot_excludes_ignored_untracked_files_by_contract(tmp_path: Path):
     after = capture_workspace_snapshot(root)
     assert after.fingerprint == before.fingerprint
     assert after.ignored_files_excluded is True
+
+
+def test_snapshot_rejects_hostile_index_path(tmp_path: Path, monkeypatch):
+    root = _repo(tmp_path)
+    real_git = _git
+
+    def fake_git(workspace, *args):
+        if args == ("ls-files", "--cached", "-z"):
+            return "../outside.txt\\x00"
+        if args == ("ls-files", "--others", "--exclude-standard", "-z"):
+            return ""
+        return real_git(workspace, *args)
+
+    monkeypatch.setattr("mio_taskhub.verification_executor._git", fake_git)
+    with pytest.raises(VerificationError, match="snapshot_path_escape"):
+        capture_workspace_snapshot(root)
 
 
 def test_snapshot_fails_closed_on_symlink(tmp_path: Path):
