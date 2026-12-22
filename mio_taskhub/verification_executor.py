@@ -39,7 +39,7 @@ class WorkspaceSnapshot:
     fingerprint: str
     file_count: int
     total_bytes: int
-    ignored_files_excluded: bool = True
+    ignored_files_excluded: bool = False
 
     def as_dict(self) -> dict[str, object]:
         return asdict(self)
@@ -180,14 +180,16 @@ def _entry_digest(root: Path, relative: str, *, tracked: bool) -> tuple[str, int
 def capture_workspace_snapshot(workspace: str | os.PathLike[str]) -> WorkspaceSnapshot:
     """Fingerprint HEAD + all tracked files + non-ignored untracked files.
 
-    Ignored untracked files are intentionally outside the input contract. Profiles
-    must not read them. Any incomplete scan, symlink, limit breach or git error
-    raises VerificationError; callers must never translate it into a pass.
+    Ignored and non-ignored untracked files are both included. Any incomplete
+    scan, symlink, limit breach or git error raises VerificationError; callers
+    must never translate it into a pass.
     """
     root = _safe_workspace(workspace)
     head = _git(root, "rev-parse", "HEAD").strip()
     tracked = _git(root, "ls-files", "--cached", "-z")
-    untracked = _git(root, "ls-files", "--others", "--exclude-standard", "-z")
+    # Include ignored files too: trusted commands may read them. Excluding them
+    # would make the before/after fingerprint incomplete; limits fail closed.
+    untracked = _git(root, "ls-files", "--others", "-z")
     tracked_paths = {item for item in tracked.split("\x00") if item}
     untracked_paths = {item for item in untracked.split("\x00") if item}
     paths = tracked_paths | untracked_paths
