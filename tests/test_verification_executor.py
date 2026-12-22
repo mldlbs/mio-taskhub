@@ -118,7 +118,11 @@ def test_executor_uses_profile_exclusions_for_generated_output(tmp_path: Path):
         argv=(
             sys.executable,
             "-c",
-            "from pathlib import Path; Path('.pytest_cache').mkdir(); Path('.pytest_cache/cache').write_text('generated')",
+            (
+                "from pathlib import Path; "
+                "Path('.pytest_cache').mkdir(); "
+                "Path('.pytest_cache/cache').write_text('generated')"
+            ),
         ),
         snapshot_excludes=(".pytest_cache",),
     )
