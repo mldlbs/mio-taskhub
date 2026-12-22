@@ -128,8 +128,18 @@ def _safe_workspace(workspace: str | os.PathLike[str]) -> Path:
 
 
 def _entry_digest(root: Path, relative: str, *, tracked: bool) -> tuple[str, int]:
-    # Git paths are POSIX-style and originate from git itself, not the caller.
-    candidate = root.joinpath(*relative.split("/"))
+    # Reject hostile index paths before touching the filesystem. Backslashes and
+    # drive prefixes are rejected too because this code also runs on Windows.
+    parts = relative.split("/")
+    if (
+        not relative
+        or relative.startswith("/")
+        or "\\" in relative
+        or ":" in parts[0]
+        or any(part in ("", ".", "..") for part in parts)
+    ):
+        raise VerificationError("snapshot_path_escape")
+    candidate = root.joinpath(*parts)
     try:
         info = candidate.lstat()
     except FileNotFoundError as exc:
