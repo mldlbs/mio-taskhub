@@ -68,14 +68,21 @@ def test_snapshot_records_deleted_tracked_files(tmp_path: Path):
     assert after.fingerprint != before.fingerprint
 
 
-def test_snapshot_excludes_ignored_untracked_files_by_contract(tmp_path: Path):
+def test_snapshot_includes_ignored_untracked_files(tmp_path: Path):
     root = _repo(tmp_path)
     before = capture_workspace_snapshot(root)
-    (root / "secret.ignored").write_text("ignored\n", encoding="utf-8")
+    (root / "secret.ignored").write_text("ignored\\n", encoding="utf-8")
     after = capture_workspace_snapshot(root)
-    assert after.fingerprint == before.fingerprint
-    assert after.ignored_files_excluded is True
+    assert after.fingerprint != before.fingerprint
+    assert after.ignored_files_excluded is False
 
+
+def test_snapshot_includes_git_index_state(tmp_path: Path):
+    root = _repo(tmp_path)
+    before = capture_workspace_snapshot(root)
+    subprocess.run(["git", "-C", str(root), "add", "tracked.txt"], check=True)
+    after = capture_workspace_snapshot(root)
+    assert after.fingerprint != before.fingerprint
 
 def test_snapshot_rejects_hostile_index_path(tmp_path: Path, monkeypatch):
     root = _repo(tmp_path)
