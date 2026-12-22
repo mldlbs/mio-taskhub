@@ -95,6 +95,12 @@ def test_snapshot_excludes_only_explicit_generated_paths(tmp_path: Path):
     assert after.fingerprint == before.fingerprint
 
 
+def test_snapshot_refuses_to_exclude_tracked_files(tmp_path: Path):
+    root = _repo(tmp_path)
+    with pytest.raises(VerificationError, match="snapshot_exclude_contains_tracked_file"):
+        capture_workspace_snapshot(root, exclude_paths=("tracked.txt",))
+
+
 def test_profile_rejects_unsafe_snapshot_exclusion():
     profile = VerificationProfile(
         profile_id="bad-exclude",
