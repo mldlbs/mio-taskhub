@@ -145,3 +145,22 @@
 第二个阻断项是**工作区并发写入**。当前 Run 的互斥锁只保护同一个 Run 的结果提交，不保护 workspace；diff gate 也会在同工作区存在其他活跃 Run 时跳过判定。验证执行期间若 Agent 仍能改写文件，前后快照相同也不能证明测试期间读取的是同一份代码。因此 A2 必须建立 workspace 级验证租约，并在租约有效期内阻止新 Run claim/其他验证执行进入同一工作区；若现有 claim 流程无法原子地遵守租约，则 A2 不得开放执行 API。
 
 这两项不是可延后优化，而是独立验证可信性的前置条件。
+
+
+## 12. A1 实施记录（2026-12-22，未验收）
+
+已在独立分支 `feat/p0-independent-verification-a1` 增加：
+- `mio_taskhub/verification_executor.py`：工作区快照、服务端可信 profile、参数数组启动、有限输出采集、超时与进程树终止、前后快照比对、结果摘要。
+- `tests/test_verification_executor.py`：覆盖 tracked/untracked/deleted 文件、ignored 文件契约、符号链接与恶意路径、正常退出、非零退出、超时、输出上限、执行期间工作区变化等场景。
+- Draft PR：#8（尚未合并）。
+
+**验证状态：未通过验收。** 当前 GitHub 状态查询没有返回 CI workflow run 或 commit status；本环境也没有在仓库运行时执行 pytest/ruff/mypy。因此测试仅已编写，不能标记为通过。
+
+A1 仍有明确限制：
+1. ignored untracked files 不纳入快照；profile 约定不得读取它们，但当前执行器尚不能强制该约定。故该执行器暂不能被描述为对任意仓库脚本的完整可信证明。
+2. 不提供 OS 级沙箱；只允许管理员控制的可信命令 profile。
+3. 尚无 workspace lease，无法阻止其他 Run 在验证期间写入；A2 接入前不得向 Agent/API 暴露执行入口。
+4. 未持久化验证记录，未接入 Completion Gate；当前结果对象仅是服务层原语。
+5. POSIX 与 Windows 进程树终止路径尚未在各自真实运行环境完成测试。
+
+在自动化测试实际执行并通过、上述信任边界被明确处理前，A1 状态保持 `implemented_unverified`，不宣称 P0-A 完成。
