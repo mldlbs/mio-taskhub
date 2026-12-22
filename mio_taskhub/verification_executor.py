@@ -163,7 +163,7 @@ def _entry_digest(root: Path, relative: str, *, tracked: bool) -> tuple[str, int
     digest = hashlib.sha256()
     # Executable-bit changes alter how a candidate is run even when bytes match.
     digest.update(str(stat.S_IMODE(info.st_mode)).encode("ascii"))
-    digest.update(b"\\x00")
+    digest.update(b"\x00")
     size = 0
     try:
         with candidate.open("rb") as stream:
@@ -190,6 +190,7 @@ def capture_workspace_snapshot(workspace: str | os.PathLike[str]) -> WorkspaceSn
     # Include ignored files too: trusted commands may read them. Excluding them
     # would make the before/after fingerprint incomplete; limits fail closed.
     untracked = _git(root, "ls-files", "--others", "-z")
+    index_state = _git(root, "ls-files", "--stage", "-z")
     tracked_paths = {item for item in tracked.split("\x00") if item}
     untracked_paths = {item for item in untracked.split("\x00") if item}
     paths = tracked_paths | untracked_paths
@@ -197,6 +198,8 @@ def capture_workspace_snapshot(workspace: str | os.PathLike[str]) -> WorkspaceSn
         raise VerificationError("snapshot_file_count_limit")
     digest = hashlib.sha256()
     digest.update(head.encode("ascii", "strict"))
+    digest.update(b"\x00")
+    digest.update(index_state.encode("utf-8", "surrogateescape"))
     digest.update(b"\x00")
     total_bytes = 0
     for relative in sorted(paths):
