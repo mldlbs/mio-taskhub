@@ -154,7 +154,7 @@
 - `tests/test_verification_executor.py`：覆盖 tracked/untracked/deleted/ignored 文件、profile 生成物排除、Git index 状态、文件权限、符号链接与恶意路径、正常退出、非零退出、超时、输出上限、执行期间工作区变化和 POSIX 孤儿子进程清理。
 - Draft PR：#8（尚未合并）。
 
-**验证状态：待验收。** 早期 CI/E2E 运行对应旧提交，不能作为当前 HEAD 的验收依据。当前 HEAD `2596e6b` 已触发新的 CI（run 250）和 Real-service E2E（run 48），状态为 queued；尚无通过结果。当前环境也没有本地完整仓库环境可执行 pytest/ruff。
+**验证状态：待验收。** 早期 CI/E2E 运行对应旧提交，不能作为当前 HEAD 的验收依据。当前分支最新修订已触发 GitHub Actions；具体测试、Ruff 和质量门禁结果仍以最新 HEAD 对应的 workflow run 为准，尚未取得通过结果。当前环境也没有本地完整仓库环境可执行 pytest/ruff。
 
 A1 当前限制：
 1. 不提供 OS 级沙箱；只允许管理员控制的可信命令 profile。
