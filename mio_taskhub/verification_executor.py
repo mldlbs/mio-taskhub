@@ -161,6 +161,9 @@ def _entry_digest(root: Path, relative: str, *, tracked: bool) -> tuple[str, int
         raise VerificationError("snapshot_file_too_large")
 
     digest = hashlib.sha256()
+    # Executable-bit changes alter how a candidate is run even when bytes match.
+    digest.update(str(stat.S_IMODE(info.st_mode)).encode("ascii"))
+    digest.update(b"\\x00")
     size = 0
     try:
         with candidate.open("rb") as stream:
