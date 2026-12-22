@@ -140,7 +140,7 @@
 - 指纹超出上限或读取异常时，现有 diff gate 按其产品策略 fail-open；独立验证不能沿用该放行语义。
 - 现有 Run 创建时只记录 diff gate 的 before snapshot；它不是一次完整验证执行记录，也没有 profile/验证器版本、退出状态和日志摘要。
 
-因此 A1 必须提供独立的、fail-closed 的验证快照判定：至少绑定 HEAD、tracked diff、全部 untracked 文件（含 ignored）及内容摘要；采集不完整时状态只能是 `snapshot_error`，不能通过。对 全部 untracked 文件（含 ignored）纳入快照；超过文件数/体积上限时 fail closed。
+因此 A1 必须提供独立的、fail-closed 的验证快照判定：至少绑定 HEAD、tracked diff、全部 untracked 文件（含 ignored）及内容摘要；采集不完整时状态只能是 `snapshot_error`，不能通过。对 全部 untracked 文件（含 ignored）纳入快照；仅允许服务端可信 profile 显式声明精确的生成物排除路径（如 `.pytest_cache`），排除列表本身进入指纹，且不得排除任何 tracked 文件；超过文件数/体积上限时 fail closed。
 
 第二个阻断项是**工作区并发写入**。当前 Run 的互斥锁只保护同一个 Run 的结果提交，不保护 workspace；diff gate 也会在同工作区存在其他活跃 Run 时跳过判定。验证执行期间若 Agent 仍能改写文件，前后快照相同也不能证明测试期间读取的是同一份代码。因此 A2 必须建立 workspace 级验证租约，并在租约有效期内阻止新 Run claim/其他验证执行进入同一工作区；若现有 claim 流程无法原子地遵守租约，则 A2 不得开放执行 API。
 
@@ -151,7 +151,7 @@
 
 已在独立分支 `feat/p0-independent-verification-a1` 增加：
 - `mio_taskhub/verification_executor.py`：工作区快照、服务端可信 profile、参数数组启动、有限输出采集、超时处理、POSIX 子进程组清理、前后快照比对、结果摘要。
-- `tests/test_verification_executor.py`：覆盖 tracked/untracked/deleted/ignored 文件、Git index 状态、文件权限、符号链接与恶意路径、正常退出、非零退出、超时、输出上限、执行期间工作区变化和 POSIX 孤儿子进程清理。
+- `tests/test_verification_executor.py`：覆盖 tracked/untracked/deleted/ignored 文件、profile 生成物排除、Git index 状态、文件权限、符号链接与恶意路径、正常退出、非零退出、超时、输出上限、执行期间工作区变化和 POSIX 孤儿子进程清理。
 - Draft PR：#8（尚未合并）。
 
 **验证状态：未通过验收。** GitHub Actions 的初始 CI/E2E 运行是在早期提交上启动的；后续内容 API 提交没有产生新的 workflow run。因此这些运行不能证明当前分支 HEAD 的最终代码已通过测试。当前也没有本地完整仓库环境可执行 pytest/ruff。
