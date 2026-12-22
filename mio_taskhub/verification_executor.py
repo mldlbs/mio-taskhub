@@ -218,7 +218,8 @@ class _BoundedCapture:
                 self.kept.extend(chunk[:remaining])
 
     def finish(self) -> tuple[str, str]:
-        self.thread.join()
+        # Never let a failed process-tree cleanup hang the API worker forever.
+        self.thread.join(timeout=5)
         return self.digest.hexdigest(), self.kept.decode("utf-8", "replace")
 
 
