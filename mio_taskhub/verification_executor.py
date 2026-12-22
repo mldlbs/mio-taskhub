@@ -69,9 +69,17 @@ class VerificationProfile:
         executable = Path(self.argv[0])
         if not executable.is_absolute() or not executable.is_file():
             raise VerificationError("profile_executable_must_be_absolute_file")
-        if isinstance(self.timeout_seconds, bool) or not isinstance(self.timeout_seconds, int) or not 1 <= self.timeout_seconds <= 3600:
+        if (
+            isinstance(self.timeout_seconds, bool)
+            or not isinstance(self.timeout_seconds, int)
+            or not 1 <= self.timeout_seconds <= 3600
+        ):
             raise VerificationError("profile_timeout_out_of_range")
-        if isinstance(self.max_output_bytes, bool) or not isinstance(self.max_output_bytes, int) or not 0 <= self.max_output_bytes <= MAX_CAPTURE_BYTES:
+        if (
+            isinstance(self.max_output_bytes, bool)
+            or not isinstance(self.max_output_bytes, int)
+            or not 0 <= self.max_output_bytes <= MAX_CAPTURE_BYTES
+        ):
             raise VerificationError("profile_output_limit_out_of_range")
         if not isinstance(self.snapshot_excludes, (tuple, list)):
             raise VerificationError("profile_snapshot_exclude_invalid")
