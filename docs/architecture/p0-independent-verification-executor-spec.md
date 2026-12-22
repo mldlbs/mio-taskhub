@@ -140,7 +140,7 @@
 - 指纹超出上限或读取异常时，现有 diff gate 按其产品策略 fail-open；独立验证不能沿用该放行语义。
 - 现有 Run 创建时只记录 diff gate 的 before snapshot；它不是一次完整验证执行记录，也没有 profile/验证器版本、退出状态和日志摘要。
 
-因此 A1 必须提供独立的、fail-closed 的验证快照判定：至少绑定 HEAD、tracked diff、untracked 非 ignored 文件及内容摘要；采集不完整时状态只能是 `snapshot_error`，不能通过。对 ignored 文件，P0 需明确禁止其作为验证输入，或将受允许的配置文件纳入显式输入指纹；不得默认为“无关”。
+因此 A1 必须提供独立的、fail-closed 的验证快照判定：至少绑定 HEAD、tracked diff、全部 untracked 文件（含 ignored）及内容摘要；采集不完整时状态只能是 `snapshot_error`，不能通过。对 全部 untracked 文件（含 ignored）纳入快照；超过文件数/体积上限时 fail closed。
 
 第二个阻断项是**工作区并发写入**。当前 Run 的互斥锁只保护同一个 Run 的结果提交，不保护 workspace；diff gate 也会在同工作区存在其他活跃 Run 时跳过判定。验证执行期间若 Agent 仍能改写文件，前后快照相同也不能证明测试期间读取的是同一份代码。因此 A2 必须建立 workspace 级验证租约，并在租约有效期内阻止新 Run claim/其他验证执行进入同一工作区；若现有 claim 流程无法原子地遵守租约，则 A2 不得开放执行 API。
 
@@ -150,17 +150,17 @@
 ## 12. A1 实施记录（2026-12-22，未验收）
 
 已在独立分支 `feat/p0-independent-verification-a1` 增加：
-- `mio_taskhub/verification_executor.py`：工作区快照、服务端可信 profile、参数数组启动、有限输出采集、超时与进程树终止、前后快照比对、结果摘要。
-- `tests/test_verification_executor.py`：覆盖 tracked/untracked/deleted 文件、ignored 文件契约、符号链接与恶意路径、正常退出、非零退出、超时、输出上限、执行期间工作区变化等场景。
+- `mio_taskhub/verification_executor.py`：工作区快照、服务端可信 profile、参数数组启动、有限输出采集、超时处理、POSIX 子进程组清理、前后快照比对、结果摘要。
+- `tests/test_verification_executor.py`：覆盖 tracked/untracked/deleted/ignored 文件、Git index 状态、文件权限、符号链接与恶意路径、正常退出、非零退出、超时、输出上限、执行期间工作区变化和 POSIX 孤儿子进程清理。
 - Draft PR：#8（尚未合并）。
 
-**验证状态：未通过验收。** 当前 GitHub 状态查询没有返回 CI workflow run 或 commit status；本环境也没有在仓库运行时执行 pytest/ruff/mypy。因此测试仅已编写，不能标记为通过。
+**验证状态：未通过验收。** GitHub Actions 的初始 CI/E2E 运行是在早期提交上启动的；后续内容 API 提交没有产生新的 workflow run。因此这些运行不能证明当前分支 HEAD 的最终代码已通过测试。当前也没有本地完整仓库环境可执行 pytest/ruff。
 
-A1 仍有明确限制：
-1. ignored untracked files 不纳入快照；profile 约定不得读取它们，但当前执行器尚不能强制该约定。故该执行器暂不能被描述为对任意仓库脚本的完整可信证明。
-2. 不提供 OS 级沙箱；只允许管理员控制的可信命令 profile。
-3. 尚无 workspace lease，无法阻止其他 Run 在验证期间写入；A2 接入前不得向 Agent/API 暴露执行入口。
-4. 未持久化验证记录，未接入 Completion Gate；当前结果对象仅是服务层原语。
-5. POSIX 与 Windows 进程树终止路径尚未在各自真实运行环境完成测试。
+A1 当前限制：
+1. 不提供 OS 级沙箱；只允许管理员控制的可信命令 profile。
+2. 尚无 workspace lease，无法阻止其他 Run 在验证期间写入；A2 接入前不得向 Agent/API 暴露执行入口。
+3. 未持久化验证记录，未接入 Completion Gate；当前结果对象仅是服务层原语。
+4. POSIX 子进程组清理已加入；Windows 进程树清理仍依赖 `taskkill /T`，且需在 Windows CI 中验证超时和残留子进程场景。
+5. 快照对整个工作区文件数和体积设置硬上限；包含大型 ignored 目录的工作区可能 fail closed，需要后续显式输入策略，不得静默排除文件。
 
-在自动化测试实际执行并通过、上述信任边界被明确处理前，A1 状态保持 `implemented_unverified`，不宣称 P0-A 完成。
+在当前 HEAD 的自动化测试、Ruff 和质量门禁实际通过前，A1 状态保持 `implemented_unverified`，不宣称 P0-A 完成。
