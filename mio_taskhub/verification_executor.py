@@ -238,10 +238,10 @@ class _BoundedCapture:
             if remaining > 0:
                 self.kept.extend(chunk[:remaining])
 
-    def finish(self) -> tuple[str, str]:
+    def finish(self) -> tuple[str, str, bool]:
         # Never let a failed process-tree cleanup hang the API worker forever.
         self.thread.join(timeout=5)
-        return self.digest.hexdigest(), self.kept.decode("utf-8", "replace")
+        return self.digest.hexdigest(), self.kept.decode("utf-8", "replace"), not self.thread.is_alive()
 
 
 def _minimal_environment(profile_env: Mapping[str, str] | None) -> dict[str, str]:
@@ -313,6 +313,13 @@ def execute_profile(
         err_capture.start()
         try:
             exit_code = proc.wait(timeout=profile.timeout_seconds)
+            # On POSIX, kill any descendants left in this dedicated process group.
+            # The group ID is the child PID because start_new_session=True.
+            if os.name != "nt":
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
             status = "passed" if exit_code == 0 else "failed"
             if exit_code != 0:
                 failure_code = "command_nonzero_exit"
@@ -321,8 +328,11 @@ def execute_profile(
             proc.wait(timeout=10)
             status = "timed_out"
             failure_code = "command_timeout"
-        stdout_digest, stdout_excerpt = out_capture.finish()
-        stderr_digest, stderr_excerpt = err_capture.finish()
+        stdout_digest, stdout_excerpt, stdout_complete = out_capture.finish()
+        stderr_digest, stderr_excerpt, stderr_complete = err_capture.finish()
+        if not (stdout_complete and stderr_complete):
+            status = "failed"
+            failure_code = "output_capture_incomplete"
     except Exception as exc:
         failure_code = exc.args[0] if isinstance(exc, VerificationError) and exc.args else "process_start_error"
         if proc is not None and proc.poll() is None:
@@ -332,13 +342,15 @@ def execute_profile(
             except Exception:
                 failure_code = "process_cleanup_failed"
         if out_capture is not None:
-            stdout_digest, stdout_excerpt = out_capture.finish()
+            stdout_digest, stdout_excerpt, stdout_complete = out_capture.finish()
         else:
-            stdout_digest, stdout_excerpt = hashlib.sha256(b"").hexdigest(), ""
+            stdout_digest, stdout_excerpt, stdout_complete = hashlib.sha256(b"").hexdigest(), "", True
         if err_capture is not None:
-            stderr_digest, stderr_excerpt = err_capture.finish()
+            stderr_digest, stderr_excerpt, stderr_complete = err_capture.finish()
         else:
-            stderr_digest, stderr_excerpt = hashlib.sha256(b"").hexdigest(), ""
+            stderr_digest, stderr_excerpt, stderr_complete = hashlib.sha256(b"").hexdigest(), "", True
+        if not (stdout_complete and stderr_complete):
+            failure_code = "output_capture_incomplete"
 
     try:
         after = capture_workspace_snapshot(before.root)
