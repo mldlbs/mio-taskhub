@@ -127,11 +127,15 @@ def _safe_workspace(workspace: str | os.PathLike[str]) -> Path:
     return root
 
 
-def _entry_digest(root: Path, relative: str) -> tuple[str, int]:
+def _entry_digest(root: Path, relative: str, *, tracked: bool) -> tuple[str, int]:
     # Git paths are POSIX-style and originate from git itself, not the caller.
     candidate = root.joinpath(*relative.split("/"))
     try:
         info = candidate.lstat()
+    except FileNotFoundError as exc:
+        if tracked:
+            return hashlib.sha256(b"DELETED").hexdigest(), 0
+        raise VerificationError("snapshot_file_unreadable") from exc
     except OSError as exc:
         raise VerificationError("snapshot_file_unreadable") from exc
     if stat.S_ISLNK(info.st_mode):
@@ -171,10 +175,9 @@ def capture_workspace_snapshot(workspace: str | os.PathLike[str]) -> WorkspaceSn
     head = _git(root, "rev-parse", "HEAD").strip()
     tracked = _git(root, "ls-files", "--cached", "-z")
     untracked = _git(root, "ls-files", "--others", "--exclude-standard", "-z")
-    paths = {
-        item for item in (tracked + untracked).split("\x00")
-        if item
-    }
+    tracked_paths = {item for item in tracked.split("\x00") if item}
+    untracked_paths = {item for item in untracked.split("\x00") if item}
+    paths = tracked_paths | untracked_paths
     if len(paths) > MAX_SNAPSHOT_FILES:
         raise VerificationError("snapshot_file_count_limit")
     digest = hashlib.sha256()
@@ -182,7 +185,7 @@ def capture_workspace_snapshot(workspace: str | os.PathLike[str]) -> WorkspaceSn
     digest.update(b"\x00")
     total_bytes = 0
     for relative in sorted(paths):
-        file_digest, size = _entry_digest(root, relative)
+        file_digest, size = _entry_digest(root, relative, tracked=relative in tracked_paths)
         total_bytes += size
         if total_bytes > MAX_SNAPSHOT_TOTAL_BYTES:
             raise VerificationError("snapshot_total_size_limit")
