@@ -79,6 +79,7 @@ def test_snapshot_includes_ignored_untracked_files(tmp_path: Path):
 
 def test_snapshot_includes_git_index_state(tmp_path: Path):
     root = _repo(tmp_path)
+    (root / "tracked.txt").write_text("staged candidate\\n", encoding="utf-8")
     before = capture_workspace_snapshot(root)
     subprocess.run(["git", "-C", str(root), "add", "tracked.txt"], check=True)
     after = capture_workspace_snapshot(root)
