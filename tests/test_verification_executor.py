@@ -48,6 +48,14 @@ def test_snapshot_changes_for_tracked_and_untracked_files(tmp_path: Path):
     assert untracked_added.fingerprint != tracked_changed.fingerprint
 
 
+def test_snapshot_records_deleted_tracked_files(tmp_path: Path):
+    root = _repo(tmp_path)
+    before = capture_workspace_snapshot(root)
+    (root / "tracked.txt").unlink()
+    after = capture_workspace_snapshot(root)
+    assert after.fingerprint != before.fingerprint
+
+
 def test_snapshot_excludes_ignored_untracked_files_by_contract(tmp_path: Path):
     root = _repo(tmp_path)
     before = capture_workspace_snapshot(root)
