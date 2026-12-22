@@ -85,6 +85,41 @@ def test_snapshot_includes_git_index_state(tmp_path: Path):
     after = capture_workspace_snapshot(root)
     assert after.fingerprint != before.fingerprint
 
+def test_snapshot_excludes_only_explicit_generated_paths(tmp_path: Path):
+    root = _repo(tmp_path)
+    before = capture_workspace_snapshot(root, exclude_paths=(".pytest_cache",))
+    cache = root / ".pytest_cache"
+    cache.mkdir()
+    (cache / "lastfailed").write_text("generated", encoding="utf-8")
+    after = capture_workspace_snapshot(root, exclude_paths=(".pytest_cache",))
+    assert after.fingerprint == before.fingerprint
+
+
+def test_profile_rejects_unsafe_snapshot_exclusion():
+    profile = VerificationProfile(
+        profile_id="bad-exclude",
+        argv=(sys.executable, "-V"),
+        snapshot_excludes=("../outside",),
+    )
+    with pytest.raises(VerificationError, match="profile_snapshot_exclude_invalid"):
+        profile.validate()
+
+
+def test_executor_uses_profile_exclusions_for_generated_output(tmp_path: Path):
+    root = _repo(tmp_path)
+    profile = VerificationProfile(
+        profile_id="test-cache-output",
+        argv=(
+            sys.executable,
+            "-c",
+            "from pathlib import Path; Path('.pytest_cache').mkdir(); Path('.pytest_cache/cache').write_text('generated')",
+        ),
+        snapshot_excludes=(".pytest_cache",),
+    )
+    result = execute_profile(root, profile)
+    assert result.status == "passed"
+
+
 def test_snapshot_rejects_hostile_index_path(tmp_path: Path, monkeypatch):
     root = _repo(tmp_path)
     real_git = _git
