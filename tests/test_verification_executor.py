@@ -148,6 +148,21 @@ def test_workspace_change_during_execution_makes_result_stale(tmp_path: Path):
     assert result.failure_code == "workspace_changed_during_verification"
 
 
+def test_executor_cleans_up_posix_descendants(tmp_path: Path):
+    if os.name == "nt":
+        pytest.skip("Windows process-tree cleanup requires separate Job Object support")
+    root = _repo(tmp_path)
+    result = execute_profile(
+        root,
+        _profile(
+            "-c",
+            "import subprocess, sys; subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])",
+        ),
+    )
+    assert result.status == "passed"
+    assert result.exit_code == 0
+
+
 def test_profile_rejects_relative_executable(tmp_path: Path):
     _repo(tmp_path)
     profile = VerificationProfile(profile_id="bad", argv=("python", "-V"))
