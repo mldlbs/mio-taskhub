@@ -58,16 +58,26 @@ class VerificationProfile:
     snapshot_excludes: tuple[str, ...] = ()
 
     def validate(self) -> None:
-        if not self.profile_id or not self.argv or any(not isinstance(x, str) or not x for x in self.argv):
+        if (
+            not isinstance(self.profile_id, str)
+            or not self.profile_id
+            or not isinstance(self.argv, (tuple, list))
+            or not self.argv
+            or any(not isinstance(item, str) or not item for item in self.argv)
+        ):
             raise VerificationError("profile_invalid")
         executable = Path(self.argv[0])
         if not executable.is_absolute() or not executable.is_file():
             raise VerificationError("profile_executable_must_be_absolute_file")
-        if not 1 <= self.timeout_seconds <= 3600:
+        if isinstance(self.timeout_seconds, bool) or not isinstance(self.timeout_seconds, int) or not 1 <= self.timeout_seconds <= 3600:
             raise VerificationError("profile_timeout_out_of_range")
-        if not 0 <= self.max_output_bytes <= MAX_CAPTURE_BYTES:
+        if isinstance(self.max_output_bytes, bool) or not isinstance(self.max_output_bytes, int) or not 0 <= self.max_output_bytes <= MAX_CAPTURE_BYTES:
             raise VerificationError("profile_output_limit_out_of_range")
+        if not isinstance(self.snapshot_excludes, (tuple, list)):
+            raise VerificationError("profile_snapshot_exclude_invalid")
         for relative in self.snapshot_excludes:
+            if not isinstance(relative, str):
+                raise VerificationError("profile_snapshot_exclude_invalid")
             parts = relative.split("/")
             if (
                 not relative
@@ -77,6 +87,8 @@ class VerificationProfile:
                 or any(part in ("", ".", "..") for part in parts)
             ):
                 raise VerificationError("profile_snapshot_exclude_invalid")
+        if self.env is not None and not isinstance(self.env, Mapping):
+            raise VerificationError("profile_env_invalid")
         for key, value in (self.env or {}).items():
             if (
                 not isinstance(key, str)
