@@ -11,7 +11,6 @@ from mio_taskhub.verification_executor import (
     VerificationProfile,
     capture_workspace_snapshot,
     execute_profile,
-    _git,
 )
 
 
