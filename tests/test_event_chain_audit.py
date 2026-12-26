@@ -1,0 +1,95 @@
+"""Tests for deterministic TaskEvent chain auditing."""
+from types import SimpleNamespace
+
+import pytest
+
+from mio_taskhub.workflow.audit import audit_task_event_chain
+
+
+def ev(event_id, from_state, from_stage, to_state, to_stage):
+    return SimpleNamespace(
+        id=event_id,
+        from_state=from_state,
+        from_stage=from_stage,
+        to_state=to_state,
+        to_stage=to_stage,
+    )
+
+
+def test_contiguous_chain_and_projection_pass():
+    events = [
+        ev(10, "queued", "ready", "claimed", "implementing"),
+        ev(11, "claimed", "implementing", "running", "implementing"),
+        ev(12, "running", "implementing", "completed", "implementing"),
+    ]
+    result = audit_task_event_chain(
+        events, current_state="completed", current_stage="implementing"
+    )
+    assert result["status"] == "PASS"
+    assert result["history_anchor"] == "UNVERIFIED"
+
+
+def test_missing_middle_transition_is_detected():
+    # Event 12 follows event 10's target, but event 11 has been omitted.
+    events = [
+        ev(10, "queued", "ready", "claimed", "implementing"),
+        ev(12, "running", "implementing", "completed", "implementing"),
+    ]
+    result = audit_task_event_chain(events)
+    assert result["status"] == "FAIL"
+    assert any("chain_break" in item for item in result["errors"])
+
+
+def test_projection_mismatch_is_detected():
+    events = [ev(10, "queued", "ready", "claimed", "implementing")]
+    result = audit_task_event_chain(
+        events, current_state="running", current_stage="implementing"
+    )
+    assert result["status"] == "FAIL"
+    assert any("projection_state" in item for item in result["errors"])
+
+
+def test_cancelled_sentinel_is_normalized_for_reopen_chain():
+    events = [
+        ev(10, "queued", "ready", "cancelled", "ready"),
+        ev(11, "cancelled", "brainstorming", "queued", "ready"),
+    ]
+    result = audit_task_event_chain(
+        events, current_state="queued", current_stage="ready"
+    )
+    assert result["status"] == "PASS"
+
+
+def test_legacy_blocked_failed_state_is_normalized():
+    events = [
+        ev(10, "queued", "ready", "blocked_failed", "ready"),
+        ev(11, "queued", "ready", "claimed", "implementing"),
+    ]
+    result = audit_task_event_chain(events)
+    assert result["status"] == "PASS"
+
+
+def test_out_of_order_or_duplicate_ids_fail():
+    events = [
+        ev(12, "queued", "ready", "claimed", "implementing"),
+        ev(11, "claimed", "implementing", "running", "implementing"),
+    ]
+    result = audit_task_event_chain(events)
+    assert result["status"] == "FAIL"
+    assert any("event_order" in item for item in result["errors"])
+
+
+def test_empty_history_is_inconclusive():
+    result = audit_task_event_chain([])
+    assert result["status"] == "INCONCLUSIVE"
+    assert result["history_anchor"] == "UNVERIFIED"
+
+
+def test_missing_transition_fields_are_inconclusive():
+    event = SimpleNamespace(
+        id=1, from_state="queued", from_stage="ready",
+        to_state="claimed", to_stage=None,
+    )
+    result = audit_task_event_chain([event])
+    assert result["status"] == "INCONCLUSIVE"
+    assert result["reason"] == "missing_transition_fields"
