@@ -91,3 +91,22 @@ def test_missing_transition_fields_are_inconclusive():
     result = audit_task_event_chain([event])
     assert result["status"] == "INCONCLUSIVE"
     assert result["reason"] == "missing_transition_fields"
+
+
+def test_cancelled_event_source_stage_is_not_over_normalized():
+    events = [
+        ev(10, "queued", "ready", "cancelled", "ready"),
+        ev(11, "cancelled", "ready", "queued", "ready"),
+    ]
+    result = audit_task_event_chain(events)
+    assert result["status"] == "FAIL"
+    assert any("chain_break" in item for item in result["errors"])
+
+
+def test_cancelled_projection_must_use_cancelled_stage_sentinel():
+    events = [ev(10, "queued", "ready", "cancelled", "ready")]
+    result = audit_task_event_chain(
+        events, current_state="cancelled", current_stage="ready"
+    )
+    assert result["status"] == "FAIL"
+    assert any("projection_stage" in item for item in result["errors"])
