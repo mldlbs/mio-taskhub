@@ -98,14 +98,14 @@ def audit_task_event_chain(
         if index and event_id <= _field(rows[index - 1], "id"):
             errors.append(
                 f"event_order: index={index} previous_id="
-                f"{getattr(rows[index - 1], 'id')} current_id={event_id}"
+                f"{_field(rows[index - 1], 'id')} current_id={event_id}"
             )
 
         if index:
             previous = rows[index - 1]
             expected_state = _canonical_state(_field(previous, "to_state"))
             actual_state = _canonical_state(_field(event, "from_state"))
-            expected_stage = _event_target_stage(_field(previous, "to_stage"), previous.to_state)
+            expected_stage = _event_target_stage(_field(previous, "to_stage"), _field(previous, "to_state"))
             actual_stage = _value(_field(event, "from_stage"))
             if actual_state != expected_state or actual_stage != expected_stage:
                 errors.append(
@@ -116,7 +116,7 @@ def audit_task_event_chain(
 
     last = rows[-1]
     expected_state = _canonical_state(_field(last, "to_state"))
-    expected_stage = _event_target_stage(_field(last, "to_stage"), last.to_state)
+    expected_stage = _event_target_stage(_field(last, "to_stage"), _field(last, "to_state"))
     if current_state is not None:
         actual_state = _canonical_state(current_state)
         if actual_state != expected_state:
