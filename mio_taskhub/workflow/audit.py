@@ -10,6 +10,12 @@ from collections.abc import Iterable
 from typing import Any
 
 
+def _field(row: Any, name: str, default: Any = None) -> Any:
+    if hasattr(row, "keys") and name in row.keys():
+        return row[name]
+    return getattr(row, name, default)
+
+
 def _value(value: Any) -> str | None:
     if value is None:
         return None
@@ -67,7 +73,7 @@ def audit_task_event_chain(
     errors: list[str] = []
     for index, event in enumerate(rows):
         required = ("from_state", "from_stage", "to_state", "to_stage")
-        missing = [name for name in required if getattr(event, name, None) is None]
+        missing = [name for name in required if _field(event, name) is None]
         if missing:
             return {
                 "status": "INCONCLUSIVE",
@@ -79,7 +85,7 @@ def audit_task_event_chain(
                 "errors": [],
             }
 
-        event_id = getattr(event, "id", None)
+        event_id = _field(event, "id")
         if event_id is None:
             return {
                 "status": "INCONCLUSIVE",
@@ -89,7 +95,7 @@ def audit_task_event_chain(
                 "history_anchor": "UNVERIFIED",
                 "errors": [],
             }
-        if index and event_id <= getattr(rows[index - 1], "id"):
+        if index and event_id <= _field(rows[index - 1], "id"):
             errors.append(
                 f"event_order: index={index} previous_id="
                 f"{getattr(rows[index - 1], 'id')} current_id={event_id}"
@@ -97,10 +103,10 @@ def audit_task_event_chain(
 
         if index:
             previous = rows[index - 1]
-            expected_state = _canonical_state(previous.to_state)
-            actual_state = _canonical_state(event.from_state)
-            expected_stage = _event_target_stage(previous.to_stage, previous.to_state)
-            actual_stage = _value(event.from_stage)
+            expected_state = _canonical_state(_field(previous, "to_state"))
+            actual_state = _canonical_state(_field(event, "from_state"))
+            expected_stage = _event_target_stage(_field(previous, "to_stage"), previous.to_state)
+            actual_stage = _value(_field(event, "from_stage"))
             if actual_state != expected_state or actual_stage != expected_stage:
                 errors.append(
                     f"chain_break: event_id={event_id} "
@@ -109,8 +115,8 @@ def audit_task_event_chain(
                 )
 
     last = rows[-1]
-    expected_state = _canonical_state(last.to_state)
-    expected_stage = _event_target_stage(last.to_stage, last.to_state)
+    expected_state = _canonical_state(_field(last, "to_state"))
+    expected_stage = _event_target_stage(_field(last, "to_stage"), last.to_state)
     if current_state is not None:
         actual_state = _canonical_state(current_state)
         if actual_state != expected_state:
@@ -173,9 +179,9 @@ def audit_task_history(
 
     first = rows[0]
     expected_state = _canonical_state(initial_state)
-    actual_state = _canonical_state(first.from_state)
+    actual_state = _canonical_state(_field(first, "from_state"))
     expected_stage = _value(initial_stage)
-    actual_stage = _value(first.from_stage)
+    actual_stage = _value(_field(first, "from_stage"))
     if actual_state != expected_state or actual_stage != expected_stage:
         result["status"] = "FAIL"
         result["reason"] = "creation_anchor_mismatch"
