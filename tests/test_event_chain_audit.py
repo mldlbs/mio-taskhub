@@ -1,7 +1,6 @@
 """Tests for deterministic TaskEvent chain auditing."""
 from types import SimpleNamespace
 
-
 from mio_taskhub.workflow.audit import audit_task_event_chain
 
 
