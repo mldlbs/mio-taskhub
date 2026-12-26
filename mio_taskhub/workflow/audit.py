@@ -22,14 +22,19 @@ def _canonical_state(value: Any) -> str | None:
     return "queued" if state == "blocked_failed" else state
 
 
-def _canonical_stage(value: Any, state: Any = None) -> str | None:
-    stage = _value(value)
-    state_value = _canonical_state(state)
-    # CANCELLED is persisted as a Task.stage sentinel, while TaskEvent stores
-    # the logical stage. ORM -> state-machine conversion maps it to brainstorming.
-    if stage == "cancelled" or state_value == "cancelled":
+def _event_target_stage(value: Any, state: Any) -> str | None:
+    # A cancellation event stores the logical stage, but its resulting Task
+    # projection uses the CANCELLED sentinel; the next transition reads it as
+    # BRAINSTORMING through _orm_to_status_stage().
+    return "brainstorming" if _canonical_state(state) == "cancelled" else _value(value)
+
+
+def _projection_stage(value: Any, state: Any) -> str | None:
+    # Normalize only the actual persisted sentinel. Do not mask an unexpected
+    # stage value merely because the task state is cancelled.
+    if _value(value) == "cancelled" and _canonical_state(state) == "cancelled":
         return "brainstorming"
-    return stage
+    return _value(value)
 
 
 def audit_task_event_chain(
@@ -94,8 +99,8 @@ def audit_task_event_chain(
             previous = rows[index - 1]
             expected_state = _canonical_state(previous.to_state)
             actual_state = _canonical_state(event.from_state)
-            expected_stage = _canonical_stage(previous.to_stage, previous.to_state)
-            actual_stage = _canonical_stage(event.from_stage, event.from_state)
+            expected_stage = _event_target_stage(previous.to_stage, previous.to_state)
+            actual_stage = _value(event.from_stage)
             if actual_state != expected_state or actual_stage != expected_stage:
                 errors.append(
                     f"chain_break: event_id={event_id} "
@@ -105,7 +110,7 @@ def audit_task_event_chain(
 
     last = rows[-1]
     expected_state = _canonical_state(last.to_state)
-    expected_stage = _canonical_stage(last.to_stage, last.to_state)
+    expected_stage = _event_target_stage(last.to_stage, last.to_state)
     if current_state is not None:
         actual_state = _canonical_state(current_state)
         if actual_state != expected_state:
@@ -113,7 +118,7 @@ def audit_task_event_chain(
                 f"projection_state: expected={expected_state} actual={actual_state}"
             )
     if current_stage is not None:
-        actual_stage = _canonical_stage(current_stage, current_state)
+        actual_stage = _projection_stage(current_stage, current_state)
         if actual_stage != expected_stage:
             errors.append(
                 f"projection_stage: expected={expected_stage} actual={actual_stage}"
