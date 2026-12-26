@@ -48,7 +48,7 @@ def _event_target_stage(value: Any, state: Any) -> str | None:
 def _projection_stage(value: Any, state: Any) -> str | None:
     # Normalize only the actual persisted sentinel. Do not mask an unexpected
     # stage value merely because the task state is cancelled.
-    if _value(value) == "cancelled" and _canonical_state(state) == "cancelled":
+    if _canonical_stage(value) == "cancelled" and _canonical_state(state) == "cancelled":
         return "brainstorming"
     return _canonical_stage(value)
 
