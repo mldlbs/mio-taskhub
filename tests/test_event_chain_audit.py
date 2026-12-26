@@ -1,7 +1,7 @@
 """Tests for deterministic TaskEvent chain auditing."""
 from types import SimpleNamespace
 
-from mio_taskhub.workflow.audit import audit_task_event_chain
+from mio_taskhub.workflow.audit import audit_task_event_chain, audit_task_history
 
 
 def ev(event_id, from_state, from_stage, to_state, to_stage):
@@ -110,3 +110,64 @@ def test_cancelled_projection_must_use_cancelled_stage_sentinel():
     )
     assert result["status"] == "FAIL"
     assert any("projection_stage" in item for item in result["errors"])
+
+
+
+def test_creation_anchor_verifies_first_transition_baseline():
+    events = [
+        ev(10, "queued", "ready", "claimed", "implementing"),
+        ev(11, "claimed", "implementing", "running", "implementing"),
+    ]
+    result = audit_task_history(
+        events,
+        current_state="running",
+        current_stage="implementing",
+        initial_state="queued",
+        initial_stage="ready",
+        creation_anchor_count=1,
+    )
+    assert result["status"] == "PASS"
+    assert result["history_anchor"] == "VERIFIED"
+
+
+def test_creation_anchor_detects_missing_prefix():
+    events = [
+        ev(11, "claimed", "implementing", "running", "implementing"),
+    ]
+    result = audit_task_history(
+        events,
+        current_state="running",
+        current_stage="implementing",
+        initial_state="queued",
+        initial_stage="ready",
+        creation_anchor_count=1,
+    )
+    assert result["status"] == "FAIL"
+    assert result["reason"] == "creation_anchor_mismatch"
+
+
+def test_missing_creation_anchor_keeps_segment_unverified():
+    events = [ev(10, "queued", "ready", "claimed", "implementing")]
+    result = audit_task_history(
+        events,
+        current_state="claimed",
+        current_stage="implementing",
+        initial_stage="ready",
+        creation_anchor_count=0,
+    )
+    assert result["status"] == "PASS"
+    assert result["history_anchor"] == "UNVERIFIED"
+
+
+def test_ambiguous_creation_anchors_do_not_claim_verified_history():
+    events = [ev(10, "queued", "ready", "claimed", "implementing")]
+    result = audit_task_history(
+        events,
+        current_state="claimed",
+        current_stage="implementing",
+        initial_stage="ready",
+        creation_anchor_count=2,
+    )
+    assert result["status"] == "PASS"
+    assert result["history_anchor"] == "UNVERIFIED"
+    assert result["anchor_reason"] == "multiple_task_created_events"
