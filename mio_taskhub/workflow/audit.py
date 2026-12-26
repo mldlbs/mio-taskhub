@@ -131,3 +131,61 @@ def audit_task_event_chain(
         "history_anchor": "UNVERIFIED",
         "errors": errors,
     }
+
+
+
+def audit_task_history(
+    events: Iterable[Any],
+    *,
+    current_state: Any,
+    current_stage: Any,
+    initial_state: Any = "queued",
+    initial_stage: Any = None,
+    creation_anchor_count: int = 0,
+) -> dict[str, Any]:
+    """Audit a TaskEvent segment and, when available, its task-created anchor.
+
+    The anchor is the generic Event(type=task_created, entity=task) emitted in
+    the same transaction as Task creation. It records the initial stage; the
+    Task model's initial state is QUEUED. A single matching anchor upgrades the
+    segment baseline from UNVERIFIED to VERIFIED.
+    """
+    rows = list(events)
+    result = audit_task_event_chain(
+        rows, current_state=current_state, current_stage=current_stage
+    )
+    if not rows:
+        return result
+
+    if creation_anchor_count != 1:
+        result["history_anchor"] = "UNVERIFIED"
+        if creation_anchor_count > 1:
+            result["anchor_reason"] = "multiple_task_created_events"
+        else:
+            result["anchor_reason"] = "task_created_event_not_found"
+        return result
+
+    if initial_stage is None:
+        result["status"] = "INCONCLUSIVE"
+        result["reason"] = "creation_anchor_missing_initial_stage"
+        result["history_anchor"] = "UNVERIFIED"
+        return result
+
+    first = rows[0]
+    expected_state = _canonical_state(initial_state)
+    actual_state = _canonical_state(first.from_state)
+    expected_stage = _value(initial_stage)
+    actual_stage = _value(first.from_stage)
+    if actual_state != expected_state or actual_stage != expected_stage:
+        result["status"] = "FAIL"
+        result["reason"] = "creation_anchor_mismatch"
+        result["history_anchor"] = "VERIFIED"
+        result["errors"].append(
+            f"creation_anchor: expected_from=({expected_state},{expected_stage}) "
+            f"actual_from=({actual_state},{actual_stage})"
+        )
+        return result
+
+    result["history_anchor"] = "VERIFIED"
+    result["anchor_reason"] = "task_created_event_matches_first_transition"
+    return result
