@@ -171,3 +171,18 @@ def test_ambiguous_creation_anchors_do_not_claim_verified_history():
     assert result["status"] == "PASS"
     assert result["history_anchor"] == "UNVERIFIED"
     assert result["anchor_reason"] == "multiple_task_created_events"
+
+
+
+def test_creation_anchor_does_not_upgrade_missing_transition_fields_to_fail():
+    event = ev(10, "queued", "ready", "claimed", None)
+    result = audit_task_history(
+        [event],
+        current_state="claimed",
+        current_stage="implementing",
+        initial_state="queued",
+        initial_stage="ready",
+        creation_anchor_count=1,
+    )
+    assert result["status"] == "INCONCLUSIVE"
+    assert result["history_anchor"] == "UNVERIFIED"
