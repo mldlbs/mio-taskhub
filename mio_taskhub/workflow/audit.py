@@ -173,6 +173,11 @@ def audit_task_history(
     if not rows:
         return result
 
+    if result["status"] == "INCONCLUSIVE":
+        result["history_anchor"] = "UNVERIFIED"
+        result["anchor_reason"] = "insufficient_transition_data"
+        return result
+
     if creation_anchor_count != 1:
         result["history_anchor"] = "UNVERIFIED"
         if creation_anchor_count > 1:
