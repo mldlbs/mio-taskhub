@@ -24,15 +24,25 @@ def _value(value: Any) -> str | None:
 
 def _canonical_state(value: Any) -> str | None:
     state = _value(value)
+    if state is None:
+        return None
+    # Raw SQLite reads of SQLAlchemy Enum columns may return enum member names
+    # (e.g. QUEUED), while TaskEvent stores lowercase enum values.
+    state = state.lower()
     # Legacy persisted state accepted by transitions._orm_to_status_state().
     return "queued" if state == "blocked_failed" else state
+
+
+def _canonical_stage(value: Any) -> str | None:
+    stage = _value(value)
+    return stage.lower() if stage is not None else None
 
 
 def _event_target_stage(value: Any, state: Any) -> str | None:
     # A cancellation event stores the logical stage, but its resulting Task
     # projection uses the CANCELLED sentinel; the next transition reads it as
     # BRAINSTORMING through _orm_to_status_stage().
-    return "brainstorming" if _canonical_state(state) == "cancelled" else _value(value)
+    return "brainstorming" if _canonical_state(state) == "cancelled" else _canonical_stage(value)
 
 
 def _projection_stage(value: Any, state: Any) -> str | None:
@@ -40,7 +50,7 @@ def _projection_stage(value: Any, state: Any) -> str | None:
     # stage value merely because the task state is cancelled.
     if _value(value) == "cancelled" and _canonical_state(state) == "cancelled":
         return "brainstorming"
-    return _value(value)
+    return _canonical_stage(value)
 
 
 def audit_task_event_chain(
