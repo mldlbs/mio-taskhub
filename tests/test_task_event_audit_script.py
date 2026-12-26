@@ -32,7 +32,7 @@ def test_database_audit_verifies_creation_anchor_without_writes(tmp_path):
     connection = make_db(path)
     connection.execute(
         "INSERT INTO task VALUES (?, ?, ?, ?)",
-        ("t1", "claimed", "implementing", "2026-01-01T00:00:00"),
+        ("t1", "CLAIMED", "IMPLEMENTING", "2026-01-01T00:00:00"),
     )
     connection.execute(
         "INSERT INTO taskevent VALUES (?, ?, ?, ?, ?, ?)",
