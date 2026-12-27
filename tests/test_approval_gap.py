@@ -583,6 +583,74 @@ def test_ac11_stage_advance_cannot_bypass_gate(client, tmp_path, monkeypatch):
     assert 'design' in calls and 'implementing' in calls, calls
 
 
+def _set_doc_states_raw(tid, **states):
+    """直接落文档状态，不预置 gap_review —— 让阶段关卡重新跑全部检查。"""
+    with Session(engine) as db:
+        t = db.get(Task, tid)
+        all_statuses = dict(t.doc_statuses or {})
+        for kind, state in states.items():
+            entry = dict(all_statuses.get(kind) or {})
+            entry['state'] = state
+            all_statuses[kind] = entry
+        t.doc_statuses = all_statuses
+        db.add(t)
+        db.commit()
+
+
+def _gap_item(tid, kind, qid):
+    with Session(engine) as db:
+        t = db.get(Task, tid)
+        return t.doc_statuses[kind]['gap_review']['items'][qid]
+
+
+def test_stage_gate_feeds_test_doc_without_approved_state(client, tmp_path):
+    """test 生命周期是 planned→passed/failed，没有 approved 态，仍须喂给 Q1.3。
+
+    回归：阶段关卡曾按 approved 过滤 docs，test(passed) 永远缺席
+    traceability 输入，全部 FR 被判无覆盖，阶段推进误报 HARD_FAIL。
+    """
+    tid, ws, _ = _seed_clean(client, tmp_path)
+    assert _confirm(client, tid, sorted(EXPLICIT_QID_SET)).status_code == 200
+    approved = _approve(client, tid)
+    assert approved.status_code == 200, approved.text
+    # test 走自身生命周期到终态（planned→passed），不存在 approved 态
+    st = client.post(f'/api/v1/tasks/{tid}/doc/test/status', json={'state': 'passed'})
+    assert st.status_code == 200, st.text
+
+    # 抹掉缓存 verdict（sha/确认证据不变），强制阶段关卡重新跑检查；
+    # 否则 CLEARED + sha 命中会直接短路，测不到文档输入集合。
+    from copy import deepcopy
+
+    with Session(engine) as db:
+        t = db.get(Task, tid)
+        statuses = deepcopy(t.doc_statuses or {})
+        statuses['requirement']['gap_review']['verdict'] = 'UNCOVERED'
+        t.doc_statuses = statuses
+        db.add(t)
+        db.commit()
+
+    r = client.post(f'/api/v1/tasks/{tid}/stage/move', json={'target_stage': 'design'})
+    assert r.status_code == 200, r.text
+    q13 = _gap_item(tid, 'requirement', 'Q1.3')
+    assert q13['machine_result'] == 'PASS', q13
+    assert _gap_item(tid, 'requirement', 'Q7.3')['machine_result'] == 'PASS'
+
+
+def test_stage_gate_still_fails_on_uncovered_fr(client, tmp_path):
+    """修正输入集合后，用例确实缺失 FR 时 Q1.3 仍须硬拦。"""
+    tid, ws, _ = _seed_clean(client, tmp_path, test=TEST_PARTIAL)
+    _set_doc_states_raw(tid, requirement='approved', test='passed')
+
+    r = client.post(f'/api/v1/tasks/{tid}/stage/move', json={'target_stage': 'design'})
+    assert r.status_code == 422, r.text
+    d = r.json()['detail']
+    assert d['code'] == 'GAP_GATE_BLOCKED'
+    q13 = next(b for b in d['blocking_by_kind'][0]['blocking']
+               if b['qid'] == 'Q1.3')
+    assert q13['machine_result'] == 'FAIL'
+    assert 'FR-3' in str(q13['reason'])
+
+
 def test_q32_runtime_check_survives_frozen_source_path(monkeypatch):
     """Q3.2 不得读源码文件：PyInstaller 打包后 __file__ 指向不存在的路径。
 

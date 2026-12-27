@@ -135,6 +135,33 @@ def _incoming_doc_kinds(body: dict) -> set:
     return kinds
 
 
+def _gate_doc_contents(t: Task, required=()) -> dict[str, str]:
+    """阶段查漏的检查输入：全部已落盘文档正文，与 approval_gap 两个端点同口径。
+
+    生命周期状态只决定「哪些 kind 要复查/阻断」，不决定「哪些正文喂给 run_checks」：
+    test 的生命周期是 planned→passed/failed，没有 approved 态，按状态筛输入会让它
+    永远缺席 Q1.3 的 FR↔TC 追溯。required 里的 kind 若常规解析读不到，用
+    read_evidence 的路径解析兜底一次，保持阶段门原有的落盘判定不变。
+    """
+    from mio_taskhub.api.task_documents import _doc_content_of
+    from mio_taskhub.read_evidence import resolve_doc_path
+
+    required = set(required)
+    docs: dict[str, str] = {}
+    for kind in DOC_KINDS:
+        text = _doc_content_of(t, kind)
+        if text is None and kind in required:
+            try:
+                p = resolve_doc_path(t, kind)
+                text = (p.read_text(encoding="utf-8", errors="replace")
+                        if p is not None and p.is_file() else None)
+            except OSError:
+                text = None
+        if text is not None:
+            docs[kind] = text
+    return docs
+
+
 def _preapproval_stage_gate(db: Session, t: Task, dst: TaskStage,
                             force: bool = False) -> list:
     """Q3.2（G05/G06）：阶段推进前复查「审批前查漏」。
@@ -142,6 +169,10 @@ def _preapproval_stage_gate(db: Session, t: Task, dst: TaskStage,
     只复查目标阶段门槛内**已落盘且状态已达 approved** 的文档——这些文档状态上达标，
     若 gap_review 不是 CLEARED，阶段推进就成了绕过审批前关卡的后门。
     未达 approved 的由 `_check_lifecycle_gate` 拦，这里不重复。
+    「哪些 kind 要复查」按状态判断；「哪些正文喂给 run_checks」按是否落盘判断，两者不混用：
+    test 的生命周期是 planned→passed/failed，没有 approved 态，若按状态筛正文，它永远
+    缺席 Q1.3 的 FR↔TC 输入，已覆盖的 FR 全被判无覆盖。正文集合与 snapshot / 批准端点
+    保持一致（DOC_KINDS 全量），只有复查与阻断范围受生命周期状态约束。
 
     复用规则（规格 §3.3）：gap_review.verdict == CLEARED 且 content_sha 未漂移 → 直接放行，
     不要求人重复点确认；sha 一变则全部 CONFIRMED_CLEAN 回落，必须重审。
@@ -156,34 +187,24 @@ def _preapproval_stage_gate(db: Session, t: Task, dst: TaskStage,
         gate_mode,
         run_checks,
     )
-    from mio_taskhub.read_evidence import resolve_doc_path
-
     gate = _gates_upto(dst)
     if not gate or getattr(t, "doc_gate_exempt", False):
         return []
     mode = gate_mode(t)
     if mode == "off":
         return []
+
     statuses = dict(getattr(t, "doc_statuses", None) or {})
-    docs: dict[str, str] = {}
+    docs = _gate_doc_contents(t, gate)
     blocked: list[dict] = []
     forced_items: list[dict] = []
     for kind in gate:
-        try:
-            p = resolve_doc_path(t, kind)
-        except OSError:
-            p = None
-        if p is None or not p.is_file():
+        if kind not in docs:
             continue
         entry = statuses.setdefault(kind, {})
         if not reached_state(kind, entry.get("state"), "approved"):
             continue
-        try:
-            text = p.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            continue
-        docs[kind] = text
-        sha = compute_sha(text)
+        sha = compute_sha(docs[kind])
         gr = entry.get("gap_review") or {}
         if gr.get("verdict") == "CLEARED" and gr.get("content_sha") == sha:
             continue
