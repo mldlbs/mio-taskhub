@@ -4,6 +4,7 @@ import { motionEnabled, setMotion } from '../motion'
 import { api } from '../api'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
+import FeedbackPanel from './FeedbackPanel'
 
 const fmtUptime = (s) => {
   if (s == null) return '—'
@@ -180,6 +181,8 @@ export default function SettingsView() {
           <tr><td>线程数</td><td>{proc?.threads ?? '—'}</td></tr>
         </tbody>
       </table>
+
+      <FeedbackPanel />
     </div>
   )
 }

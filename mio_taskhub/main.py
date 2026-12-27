@@ -139,6 +139,13 @@ async def lifespan(app):  # noqa: C901, PLR0915
     from mio_taskhub.observability.alert_rules import init_custom_evaluator
     init_custom_evaluator()
 
+    # 自动上报已触发的告警到公网反馈端点（env MIO_FEEDBACK_REPORT=0 关闭）
+    from mio_taskhub.observability.feedback_reporter import start_feedback_reporter
+    _reporter = start_feedback_reporter()
+    if _reporter:
+        register_thread("feedback-reporter", _reporter._thread, _reporter)
+        app.state.feedback_reporter = _reporter
+
     # Start WebSocket real-time metrics push
     from mio_taskhub.observability.ws_push import start_ws_push
     start_ws_push()

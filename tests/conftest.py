@@ -33,6 +33,10 @@ os.environ.setdefault("MIO_INSIGHT_AUTOTASK_PRECHECK", "0")
 # 测试不启动素材采集后台线程（P3），避免读取真实 observer 文件污染临时库
 os.environ.setdefault("MIO_MATERIALS_AUTOSTART", "0")
 
+# 自动反馈上报默认关闭：测试进程不得向公网 feedback 端点发任何请求。
+# 需要验证上报行为的用例自行 monkeypatch post_fn 或显式开启。
+os.environ.setdefault("MIO_FEEDBACK_REPORT", "0")
+
 
 from mio_taskhub.db import engine, init_db
 from mio_taskhub.models import SQLModel
