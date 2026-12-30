@@ -8,8 +8,8 @@ Design constraints (mirrors alert_rules / background worker conventions):
   the POST succeeded or not. A failing endpoint must not cause a retry storm.
 - Same-name cooldown suppresses flapping alerts (fire/resolve/fire in a row).
 - All network errors are swallowed and logged; reporting never affects the hub.
-- Disabled by default in tests via ``MIO_FEEDBACK_REPORT=0`` (see conftest);
-  production default is on, overridable by env.
+- Disabled by default (``MIO_FEEDBACK_REPORT`` unset). Reporting leaves the
+  machine, so it requires explicit consent: set ``MIO_FEEDBACK_REPORT=1``.
 """
 import json
 import logging
@@ -73,7 +73,7 @@ class FeedbackReporter(BackgroundWorker):
         interval = float(poll_interval) if poll_interval is not None \
             else _env_float("MIO_FEEDBACK_INTERVAL", DEFAULT_INTERVAL_S)
         super().__init__("feedback-reporter", max(interval, 5.0))
-        self.enabled = _env_bool("MIO_FEEDBACK_REPORT", True) if enabled is None else enabled
+        self.enabled = _env_bool("MIO_FEEDBACK_REPORT", False) if enabled is None else enabled
         self.cooldown = float(cooldown) if cooldown is not None \
             else _env_float("MIO_FEEDBACK_COOLDOWN", DEFAULT_COOLDOWN_S)
         self.url = url or os.environ.get("MIO_FEEDBACK_URL") or DEFAULT_URL
@@ -174,8 +174,8 @@ _reporter: FeedbackReporter | None = None
 def start_feedback_reporter() -> FeedbackReporter | None:
     """Start the singleton reporter. Returns None when disabled or already running."""
     global _reporter
-    if not _env_bool("MIO_FEEDBACK_REPORT", True):
-        logger.info("feedback reporter disabled by MIO_FEEDBACK_REPORT=0")
+    if not _env_bool("MIO_FEEDBACK_REPORT", False):
+        logger.info("feedback reporter off; set MIO_FEEDBACK_REPORT=1 to enable")
         return None
     if _reporter is not None and _reporter._thread and _reporter._thread.is_alive():
         return _reporter

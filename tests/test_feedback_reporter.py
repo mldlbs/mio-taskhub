@@ -104,6 +104,14 @@ def test_disabled_env_returns_none(monkeypatch):
     assert start_feedback_reporter() is None
 
 
+def test_default_unset_is_off(monkeypatch):
+    """默认不开：未显式设置 MIO_FEEDBACK_REPORT 时不启动、不上报。"""
+    monkeypatch.delenv("MIO_FEEDBACK_REPORT", raising=False)
+    assert start_feedback_reporter() is None
+    assert FeedbackReporter().enabled is False
+    assert FeedbackReporter(enabled=None).enabled is False
+
+
 def test_message_uses_structured_prefix():
     audit = AlertAudit()
     sink = []

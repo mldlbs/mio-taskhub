@@ -11,7 +11,7 @@
   run_checks(db, t, kind, sha, docs)            执行 29 条，返回 {qid: item}
   derive_verdict(items)                         CLEARED / HARD_FAIL / OBJECTED / UNCOVERED
   force_allowed(verdict, items)                 事实冲突与机器 FAIL 不可 force 绕过
-  gate_mode(task=None)                          block / warn / off（默认 block）
+  gate_mode(task=None)                          block / warn / off（默认 warn）
   snapshot_payload(db, t, kind)                 GET snapshot 的响应体（不落库）
 
 不占 QID 编号的开关：
@@ -955,14 +955,14 @@ def force_allowed(verdict: str, items: dict[str, dict]) -> bool:
 
 
 def gate_mode(task=None) -> str:
-    """MIO_PREAPPROVAL_GAP_GATE=block|warn|off，默认 block。
+    """MIO_PREAPPROVAL_GAP_GATE=block|warn|off，默认 warn（只标注不拦）。
 
     MIO_PREAPPROVAL_GAP_LEGACY=1 时仅存量任务（无 gap_review 或 doc_statuses 为空）
     降为 warn；新任务照常 block。
     """
     raw = (os.environ.get('MIO_PREAPPROVAL_GAP_GATE')
-           or os.environ.get('MIO_APPROVAL_GAP_GATE') or 'block').strip().lower()
-    mode = raw if raw in ('block', 'warn', 'off') else 'block'
+           or os.environ.get('MIO_APPROVAL_GAP_GATE') or 'warn').strip().lower()
+    mode = raw if raw in ('block', 'warn', 'off') else 'warn'
     if mode == 'block' and _env_flag('MIO_PREAPPROVAL_GAP_LEGACY'):
         statuses = getattr(task, 'doc_statuses', None) if task is not None else None
         legacy = not isinstance(statuses, dict) or not statuses

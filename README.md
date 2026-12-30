@@ -2,16 +2,16 @@
 
 **本地单用户的跨 Agent 任务协调中枢。**
 
-人在这里建任务、看进度；多个 AI 编程助手（opencode / claude code / codex / hermes / WorkBuddy …）通过 MCP 或 HTTP 注册上线、自动领活、上报进度、交回结果。全程零联网、零外部依赖。
+人在这里建任务、看进度；多个 AI 编程助手（opencode / claude code / codex / hermes / WorkBuddy …）通过 MCP 或 HTTP 注册上线、自动领活、上报进度、交回结果。默认不发起外部请求，零外部依赖。
 
 | 维度 | 现状 |
 |------|------|
-| 版本 | v0.9.0 |
-| 后端 | Python ≥3.10 · FastAPI + SQLModel / SQLite(WAL) · 76 模块 / 41,525 行 |
+| 版本 | v0.9.1 |
+| 后端 | Python ≥3.10 · FastAPI + SQLModel / SQLite(WAL) · 76 模块 / 42,013 行 |
 | 对外能力 | **200 个 REST 端点** · **63 个 MCP 工具** · WebSocket 实时广播 · React Web UI |
 | 任务文档 | **22 类文档 kind** · **7 件套文档链** · **9 类生命周期状态机** · 质量 lint + 状态门控 + 修订指令 |
-| 前端 | React 18 + Vite 5 · 58 文件 / 14,571 行 · 10 个视图 |
-| 测试 | **1961 个用例**（55 文件 / 8,480 行）· GitHub Actions（windows-latest / py3.12） |
+| 前端 | React 18 + Vite 5 · 59 文件 / 14,645 行 · 10 个视图 |
+| 测试 | **1995 个用例**（55 文件 / 8,480 行）· GitHub Actions（windows-latest / py3.12） |
 | 部署 | pip 源码 · Docker 多阶段镜像 · Windows 单 EXE 绿色版（免 Python）· Windows 安装包（图形安装 + 正规卸载） |
 
 ---
@@ -774,23 +774,42 @@ lessons 的内容源是**其他 agent 的 run.result / review_result / memory_st
 | `MIO_IDEA_ADVANCE_SCAN_MIN` | `1` | 扫描间隔（分钟） |
 | `MIO_IDEA_ADVANCE_REMIND_MIN` | `1440` | 无进展兜底提醒周期（24h） |
 
+### 反馈上报与门控开关
+
+| 变量 | 默认 | 说明 |
+|------|------|------|
+| `MIO_FEEDBACK_REPORT` | `0` | 自动告警上报开关。默认关闭；显式置 `1` 才把告警外发到下面的端点 |
+| `MIO_FEEDBACK_URL` | `https://crlkcloud.cyou/feedback/api/feedback` | 上报端点 |
+| `MIO_FEEDBACK_SITE_ID` | `mio-taskhub` | 上报来源标识 |
+| `MIO_FEEDBACK_INTERVAL` | `60` | 轮询间隔（秒） |
+| `MIO_FEEDBACK_COOLDOWN` | `300` | 同名告警冷却（秒） |
+| `MIO_PREAPPROVAL_GAP_GATE` | `warn` | 审批前查漏关卡档位 `block` / `warn` / `off`。默认只标注、落快照，不阻断审批；需严格拦时显式设 `block` |
+| `MIO_DIFF_GATE` | `warn` | 窄门禁档位 `off` / `warn` / `block`。默认只标注不拦 |
+
 ---
 
 ## 10. 运维
 
 ### 后台线程
 
-7 个守护线程由 `ThreadRegistry` 统一注册、按**反向顺序**优雅关停，避免关停时互相踩踏：
+后台线程由 `ThreadRegistry` 统一注册、按**反向顺序**优雅关停，避免关停时互相踩踏：
 
 | 线程 | 职责 |
 |------|------|
 | `heartbeat` | 扫描超时的 Run（默认 120s），标记超时并触发重试/失败 |
 | `scheduler` | 每 30s 扫描到期任务与空闲 Agent，自动分配 |
 | `idea-review` | 想法发酵到期自动生成评审任务 |
+| `mio-digest` | Mio 周期摘要生成 |
+| `mio-contract` | Mio 契约校验 |
+| `mio-outcome` | Mio 结果回写 |
+| `materials-ingest` | 素材采集（`MIO_MATERIALS_AUTOSTART=0` 时不启动） |
 | `backup` | SQLite 在线备份，默认每小时一次，保留 31 份 |
-| `git-sync` | ADR Outbox 投影到 Git 目录 |
-| `night-runner` | 空闲计划窗口拉起 |
-| `cron-engine` | 定时任务调度 |
+| `feedback-reporter` | 告警自动上报；默认关闭，`MIO_FEEDBACK_REPORT=1` 才启动 |
+| `dep-persist` | 依赖指标快照（每 5 分钟）与过期清理 |
+| `insights-eval` | 洞察评估（每 60 秒） |
+| `remediation-eval` | 卡死任务检测与重排队（每 2 分钟） |
+
+`git-sync`、`night-runner`、`cron-engine`、`ws-push`、`slo-snapshot` 由各自模块启停，不在 `ThreadRegistry` 内。
 
 ### 备份与恢复
 
@@ -909,6 +928,7 @@ cd web && npm run dev         # 前端热更新开发
 ## 13. 已知限制
 
 - **单用户本地服务**：认证只有单 Bearer token，没有多租户与权限体系
+- **默认不在外发数据**：反馈自动上报默认关闭（`MIO_FEEDBACK_REPORT=1` 显式开启后才会外发），开启后告警内容经脱敏发往配置的端点；设置页的反馈面板由用户点击提交时外发
 - **SQLite 并发上限**：WAL + QueuePool 足以支撑单机多 Agent，但规模继续增长需迁移 Postgres
 - **God File 残留**：`mcp_server.py` 与 `background.py` 仍是最大的两个文件；MCP 层本质是薄代理，理想方案是从 OpenAPI spec 自动生成
 - **文档质量 lint 是启发式的**：靠章节标题与表格行数做结构性校验，判断不了内容是否真的对。真正的内容审查仍需人或 Agent 阅读

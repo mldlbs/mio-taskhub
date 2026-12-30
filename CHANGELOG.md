@@ -20,6 +20,13 @@
 
 > 尚未发版的改动。
 
+### Changed — 止损：默认不外发、查漏关卡默认只标注
+
+- **反馈自动上报默认关闭**：`MIO_FEEDBACK_REPORT` 默认 `0`，显式置 `1` 才启动上报线程。README 的「全程零联网」表述同步为「默认不发起外部请求」。
+- **审批前查漏关卡默认 `warn`**：`MIO_PREAPPROVAL_GAP_GATE` 默认档位从 `block` 改为 `warn`，默认只落快照与标注，不阻断审批；需严格拦截时显式设 `block`。
+- **README 对齐**：表头版本改 v0.9.1；§9 补登反馈与门控开关；§10 后台线程清单按 `ThreadRegistry` 实际注册改写；§13 补默认不外发说明。
+- **测试**：`test_default_unset_is_off`（未设置环境变量时上报不启动）、`test_gate_mode_defaults_to_warn`（默认档位为 warn）各 1 例。
+
 ### Fixed — Q3.2 打包环境源码扫描硬失败（v32 线上事故）
 
 - **症状**：v32 打包部署后任何文档都无法批准。Q3.2（阶段推进必经关卡）在 PyInstaller 环境读取 `task_stages.__file__` 指向的源码路径，该文件不存在 → 硬 FAIL；且 Q3.2 属事实冲突类 `force=true` 也不放行，审批功能整体不可用。
@@ -33,7 +40,7 @@
 - **三态载体**：`task.doc_statuses[kind].gap_review`，每 kind 29 条查漏项三态（UNCOVERED / CONFIRMED_CLEAN / OBJECTED），绑定 `content_sha`；正文一改，此前确认全部回落 UNCOVERED，必须重审。冷数据落 `approval_gap_snapshot` 表（含触发器、审阅人、绕过留痕）。
 - **29 条规则**：hard 19 / explicit 9 / hint 1（Q7.4 仅提示不阻断）。覆盖需求理解、决策偏差、评审讨论、依赖前置、交付验收、读证证据、检查器健康七类。hard 项机器可判、空集独立 FAIL、异常 fail-closed（对齐 `claim.py`）；事实冲突（D 编号、FR 空集等）`force=true` 也不放行。
 - **显式确认 API**：`POST /approval-gap/{kind}/confirm`（逐条确认/异议，四项证据由服务端注入，不接受客户端伪造审阅人/时间/sha）、`objection/{qid}/close`、`GET snapshot`（含历史）与跨 kind `summary`。
-- **逃生舱**：`MIO_PREAPPROVAL_GAP_GATE=block|warn|off` 默认 `block`；`MIO_PREAPPROVAL_GAP_LEGACY=1` 存量一轮 warn；`MIO_GAP_SELF_REVIEW=allow|deny`。所有绕过落快照 + 事件 + 响应醒目标记，绝不静默。
+- **逃生舱**：`MIO_PREAPPROVAL_GAP_GATE=block|warn|off` 默认 `warn`；`MIO_PREAPPROVAL_GAP_LEGACY=1` 存量一轮 warn；`MIO_GAP_SELF_REVIEW=allow|deny`。所有绕过落快照 + 事件 + 响应醒目标记，绝不静默。
 - **fail-closed 修正**：`readiness.py` 的 `build_readiness` 异常分支从 `ready=True, missing=[]` 改为 `ready=False` + `checker_error` blocking 项——检查器自身出错不再算通过。
 - **测试隔离**：存量测试在 conftest 默认 `warn`（关卡照跑、落快照、不阻断其原本验证的质量门/状态机行为）；`tests/test_approval_gap.py` 的 autouse fixture 显式设 `block` 验证生产口径。新增 `tests/test_approval_gap.py` 29 例（AC-R1/R2/R3、AC-1~AC-21），28 passed + 1 xfail（AC-11 阶段入口已落地，XPASS 记 xfail 不算红）。
 - 全量：2229 passed；6 failed / 31 errors 均为多 worker 并行改文件中的中间态或沙箱批量删除保护假红，单跑复验全绿（README 6 例、update/value_discovery 59 例）。

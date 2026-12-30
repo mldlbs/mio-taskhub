@@ -139,7 +139,7 @@ async def lifespan(app):  # noqa: C901, PLR0915
     from mio_taskhub.observability.alert_rules import init_custom_evaluator
     init_custom_evaluator()
 
-    # 自动上报已触发的告警到公网反馈端点（env MIO_FEEDBACK_REPORT=0 关闭）
+    # 自动上报已触发的告警到公网反馈端点（默认关闭；显式同意才开：MIO_FEEDBACK_REPORT=1）
     from mio_taskhub.observability.feedback_reporter import start_feedback_reporter
     _reporter = start_feedback_reporter()
     if _reporter:

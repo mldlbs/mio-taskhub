@@ -863,3 +863,11 @@ def test_ac21_self_review_deny_invalidates_confirmation(client, tmp_path, monkey
         item = _snap_item(snap, qid)
         assert item['state'] == 'UNCOVERED'
         assert 'SELF_REVIEW_DENIED' in str(item.get('evidence'))
+
+
+def test_gate_mode_defaults_to_warn(monkeypatch):
+    """未显式配置 MIO_PREAPPROVAL_GAP_GATE 时默认 warn：只标注，不拦。"""
+    monkeypatch.delenv('MIO_PREAPPROVAL_GAP_GATE', raising=False)
+    monkeypatch.delenv('MIO_APPROVAL_GAP_GATE', raising=False)
+    from mio_taskhub.approval_gap import gate_mode
+    assert gate_mode() == 'warn'
