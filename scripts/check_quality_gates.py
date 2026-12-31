@@ -159,7 +159,12 @@ def new_python_files() -> list[str]:
                            encoding="utf-8", errors="replace")
         return p.stdout.strip() if p.returncode == 0 else ""
 
+    head = run(["git", "rev-parse", "HEAD"])
     base = run(["git", "merge-base", "HEAD", "origin/main"]) or run(["git", "rev-parse", "HEAD~1"])
+    # CI 在 main 上干净 checkout 时 merge-base == HEAD，diff-filter=A 恒为空，
+    # 新增 .py 文件类型检查会被跳过；此时回退到 HEAD~1 检查本次提交。
+    if base == head:
+        base = run(["git", "rev-parse", "HEAD~1"])
     if not base:
         return []
     diff = run(["git", "diff", "--name-only", "--diff-filter=A", f"{base}...HEAD", "--", "*.py"])
