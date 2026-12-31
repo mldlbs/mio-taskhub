@@ -51,7 +51,7 @@ def test_changed_db_is_rejected(tmp_path):
 
 
 def test_wrong_commit_is_rejected(tmp_path):
-    db, path, report = _report(tmp_path)
+    db, path, _ = _report(tmp_path)
     problems = verify(path, db, "0" * 40, allow_dirty=True)
     assert "code_commit_mismatch" in problems
 

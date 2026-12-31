@@ -360,7 +360,7 @@ def test_metadata_invariants():
 # ── AC-R1 / AC-R2 / AC-R3 ─────────────────────────────────────────────────
 def test_ac_r1_score_100_is_not_approval(client, tmp_path):
     """结构 100 分 + 验收标准占位 + 人未确认 → 422，且 uncovered 含 Q1.1/Q1.4/Q1.5。"""
-    tid, ws, sha = _seed_clean(client, tmp_path, requirement=REQUIREMENT_PLACEHOLDER_AC)
+    tid, _ws, sha = _seed_clean(client, tmp_path, requirement=REQUIREMENT_PLACEHOLDER_AC)
     q = client.get(f'/api/v1/tasks/{tid}/doc/quality').json()
     assert q['docs']['requirement']['score'] == 100
     assert q['docs']['requirement']['errors'] == []
@@ -376,7 +376,7 @@ def test_ac_r1_score_100_is_not_approval(client, tmp_path):
 
 def test_ac_r2_empty_doc_paths_and_required_reads_fail(client, tmp_path):
     """无 doc_paths / required_reads=[] → Q6.1 机器 FAIL，空集不再 passed=True。"""
-    tid, ws, _ = _seed_clean(client, tmp_path)
+    tid, _ws, _ = _seed_clean(client, tmp_path)
     _patch_task(tid, doc_paths={})
     r = _approve(client, tid)
     d = _detail_of(r)
@@ -390,7 +390,7 @@ def test_ac_r3_readiness_checker_exception_fail_closed(client, tmp_path, monkeyp
     """build_readiness 抛异常 → Q7.1/Q7.2 ERROR、HARD_FAIL；readiness 面板 ready=False。"""
     import mio_taskhub.completion_gate as cg
 
-    tid, ws, _ = _seed_clean(client, tmp_path)
+    tid, _ws, _ = _seed_clean(client, tmp_path)
 
     def _boom(*args, **kwargs):
         raise RuntimeError('readiness checker exploded')
@@ -417,7 +417,7 @@ def test_ac_r3_readiness_checker_exception_fail_closed(client, tmp_path, monkeyp
 
 # ── AC-1 ~ AC-5 ───────────────────────────────────────────────────────────
 def test_ac1_all_explicit_uncovered_blocks(client, tmp_path):
-    tid, ws, _ = _seed_clean(client, tmp_path)
+    tid, _ws, _ = _seed_clean(client, tmp_path)
     snap = _snapshot(client, tid)
     assert snap['verdict'] == 'UNCOVERED'
     assert {i['qid'] for i in snap['items']
@@ -430,7 +430,7 @@ def test_ac1_all_explicit_uncovered_blocks(client, tmp_path):
 
 
 def test_ac2_sha_drift_resets_confirmation(client, tmp_path):
-    tid, ws, old_sha = _seed_clean(client, tmp_path)
+    tid, _ws, old_sha = _seed_clean(client, tmp_path)
     r = _confirm(client, tid, ['Q1.1'])
     assert r.status_code == 200, r.text
     item = r.json()['gap_review']['items']['Q1.1']
@@ -454,7 +454,7 @@ def test_ac2_sha_drift_resets_confirmation(client, tmp_path):
 
 
 def test_ac3_confirm_without_scope_returns_400(client, tmp_path):
-    tid, ws, _ = _seed_clean(client, tmp_path)
+    tid, _ws, _ = _seed_clean(client, tmp_path)
     before = _snap_item(_snapshot(client, tid), 'Q1.1')['state']
     r = client.post(f'/api/v1/tasks/{tid}/approval-gap/requirement/confirm',
                     json={'items': [{'qid': 'Q1.1',
@@ -464,7 +464,7 @@ def test_ac3_confirm_without_scope_returns_400(client, tmp_path):
 
 
 def test_ac4_server_injects_by_at_bound_sha(client, tmp_path):
-    tid, ws, sha = _seed_clean(client, tmp_path)
+    tid, _ws, sha = _seed_clean(client, tmp_path)
     forged_at = '1999-01-01T00:00:00Z'
     r = _confirm(client, tid, ['Q1.1'], by='attacker', at=forged_at,
                  bound_sha='f' * 64)
@@ -477,7 +477,7 @@ def test_ac4_server_injects_by_at_bound_sha(client, tmp_path):
 
 
 def test_ac5_objected_without_due_returns_422(client, tmp_path):
-    tid, ws, _ = _seed_clean(client, tmp_path)
+    tid, _ws, _ = _seed_clean(client, tmp_path)
     r = _confirm(client, tid, ['Q1.1'], verdict='OBJECTED',
                  evidence='ISS-2026-014',
                  objection={'issue_no': 'ISS-2026-014', 'owner': 'zhangsan',
@@ -491,7 +491,7 @@ def test_ac5_objected_without_due_returns_422(client, tmp_path):
 
 # ── AC-6 ~ AC-10 ──────────────────────────────────────────────────────────
 def test_ac6_fr_uncovered_blocks(client, tmp_path):
-    tid, ws, _ = _seed_clean(client, tmp_path, test=TEST_PARTIAL)
+    tid, _ws, _ = _seed_clean(client, tmp_path, test=TEST_PARTIAL)
     r = _approve(client, tid)
     d = _detail_of(r)
     _assert_gap_block(d, verdict='HARD_FAIL', qid='Q1.3', force_allowed=False)
@@ -503,7 +503,7 @@ def test_ac6_fr_uncovered_blocks(client, tmp_path):
 
 def test_ac7_empty_fr_set_is_hard_fail(client, tmp_path, monkeypatch):
     monkeypatch.setenv('MIO_DOC_QUALITY_GATE', '0')
-    tid, ws, _ = _seed_clean(client, tmp_path, requirement=REQUIREMENT_NO_FR)
+    tid, _ws, _ = _seed_clean(client, tmp_path, requirement=REQUIREMENT_NO_FR)
     r = _approve(client, tid)
     d = _detail_of(r)
     _assert_gap_block(d, verdict='HARD_FAIL', qid='Q1.3', force_allowed=False)
@@ -513,7 +513,7 @@ def test_ac7_empty_fr_set_is_hard_fail(client, tmp_path, monkeypatch):
 
 def test_ac8_requirement_without_d_table_blocks(client, tmp_path, monkeypatch):
     monkeypatch.setenv('MIO_DOC_QUALITY_GATE', '0')
-    tid, ws, _ = _seed_clean(client, tmp_path, requirement=REQUIREMENT_NO_D)
+    tid, _ws, _ = _seed_clean(client, tmp_path, requirement=REQUIREMENT_NO_D)
     r = _approve(client, tid)
     d = _detail_of(r)
     _assert_gap_block(d, verdict='HARD_FAIL', force_allowed=False)
@@ -525,7 +525,7 @@ def test_ac9_decision_conflict_cannot_be_forced(client, tmp_path, monkeypatch):
 
     # 隔离既有 decision gate，确保断言的是新关卡 Q2.4，而不是旧门先返回
     monkeypatch.setattr(td, '_decision_consistency_gate', lambda *a, **k: None)
-    tid, ws, _ = _seed_clean(client, tmp_path)
+    tid, _ws, _ = _seed_clean(client, tmp_path)
     _put_doc(client, tid, 'spec', SPEC_WITH_D5)
 
     r = _approve(client, tid, force=True, force_reason='尝试强推编号冲突')
@@ -537,7 +537,7 @@ def test_ac9_decision_conflict_cannot_be_forced(client, tmp_path, monkeypatch):
 
 
 def test_ac10_single_open_discussion_is_not_enough(client, tmp_path):
-    tid, ws, _ = _seed_clean(client, tmp_path, discussion='open')
+    tid, _ws, _ = _seed_clean(client, tmp_path, discussion='open')
     r = _approve(client, tid)
     d = _detail_of(r)
     _assert_gap_block(d, verdict='HARD_FAIL', qid='Q3.1', force_allowed=False)
@@ -609,7 +609,7 @@ def test_stage_gate_feeds_test_doc_without_approved_state(client, tmp_path):
     回归：阶段关卡曾按 approved 过滤 docs，test(passed) 永远缺席
     traceability 输入，全部 FR 被判无覆盖，阶段推进误报 HARD_FAIL。
     """
-    tid, ws, _ = _seed_clean(client, tmp_path)
+    tid, _ws, _ = _seed_clean(client, tmp_path)
     assert _confirm(client, tid, sorted(EXPLICIT_QID_SET)).status_code == 200
     approved = _approve(client, tid)
     assert approved.status_code == 200, approved.text
@@ -638,7 +638,7 @@ def test_stage_gate_feeds_test_doc_without_approved_state(client, tmp_path):
 
 def test_stage_gate_still_fails_on_uncovered_fr(client, tmp_path):
     """修正输入集合后，用例确实缺失 FR 时 Q1.3 仍须硬拦。"""
-    tid, ws, _ = _seed_clean(client, tmp_path, test=TEST_PARTIAL)
+    tid, _ws, _ = _seed_clean(client, tmp_path, test=TEST_PARTIAL)
     _set_doc_states_raw(tid, requirement='approved', test='passed')
 
     r = client.post(f'/api/v1/tasks/{tid}/stage/move', json={'target_stage': 'design'})
@@ -669,7 +669,7 @@ def test_q32_runtime_check_survives_frozen_source_path(monkeypatch):
 
 # ── AC-12 / AC-13 / AC-14 / AC-15 ────────────────────────────────────────
 def test_ac12_broken_dependency_json_not_silently_emptied(client, tmp_path):
-    tid, ws, _ = _seed_clean(client, tmp_path)
+    tid, _ws, _ = _seed_clean(client, tmp_path)
     _patch_task(tid, depends_on='[not-json')
     r = _approve(client, tid)
     d = _detail_of(r)
@@ -680,7 +680,7 @@ def test_ac12_broken_dependency_json_not_silently_emptied(client, tmp_path):
 
 
 def test_ac12b_ready_task_with_cancelled_prerequisite(client, tmp_path):
-    tid, ws, sha = _seed_clean(client, tmp_path)
+    tid, _ws, _sha = _seed_clean(client, tmp_path)
     dep_id, _ = _mk_task(client, tmp_path / 'dep', title='前置任务')
     _patch_task(dep_id, state=TaskState.CANCELLED, stage=TaskStage.CANCELLED)
     _patch_task(tid, depends_on=[dep_id])
@@ -695,7 +695,7 @@ def test_ac12b_ready_task_with_cancelled_prerequisite(client, tmp_path):
 
 
 def test_ac12c_blocked_subtask_blocks(client, tmp_path):
-    tid, ws, _ = _seed_clean(client, tmp_path)
+    tid, _ws, _ = _seed_clean(client, tmp_path)
     r = client.post(f'/api/v1/tasks/{tid}/subtasks',
                     json={'title': '等外部权限开通', 'status': 'blocked'})
     assert r.status_code == 200, r.text
@@ -708,7 +708,7 @@ def test_ac12c_blocked_subtask_blocks(client, tmp_path):
 
 def test_ac13_blocking_issue_overrides_warn_default(client, tmp_path, monkeypatch):
     monkeypatch.setenv('MIO_COMPLETION_GATE', 'warn')
-    tid, ws, _ = _seed_clean(client, tmp_path)
+    tid, _ws, _ = _seed_clean(client, tmp_path)
     _patch_task(tid, block_reason='生产凭据未轮换')
     r = _approve(client, tid)
     d = _detail_of(r)
@@ -718,7 +718,7 @@ def test_ac13_blocking_issue_overrides_warn_default(client, tmp_path, monkeypatc
 
 
 def test_ac14_read_evidence_sha_mismatch(client, tmp_path):
-    tid, ws, sha = _seed_clean(client, tmp_path, bind=False)
+    tid, _ws, sha = _seed_clean(client, tmp_path, bind=False)
     _bind_content_sha(tid, 'requirement', sha)
     _seed_read_evidence(tid, 'requirement', sha, ok=False)
     r = _approve(client, tid)
@@ -729,7 +729,7 @@ def test_ac14_read_evidence_sha_mismatch(client, tmp_path):
 
 
 def test_ac14b_prepush_escape_hatch_blocks(client, tmp_path, monkeypatch):
-    tid, ws, _ = _seed_clean(client, tmp_path)
+    tid, _ws, _ = _seed_clean(client, tmp_path)
     monkeypatch.setenv('MIO_DOC_GATE_ALLOW_NO_HUB', '1')
     r = _approve(client, tid)
     d = _detail_of(r)
@@ -740,7 +740,7 @@ def test_ac14b_prepush_escape_hatch_blocks(client, tmp_path, monkeypatch):
 
 def test_ac15_empty_read_set_and_empty_docs_are_independent_fails(client, tmp_path, monkeypatch):
     monkeypatch.setenv('MIO_DOC_QUALITY_GATE', '0')
-    tid, ws, _ = _seed_clean(client, tmp_path)
+    tid, _ws, _ = _seed_clean(client, tmp_path)
     _patch_task(tid, doc_paths={})
     r = _approve(client, tid)
     d = _detail_of(r)
@@ -753,7 +753,7 @@ def test_ac15_empty_read_set_and_empty_docs_are_independent_fails(client, tmp_pa
 
 
 def test_ac15b_hint_never_changes_verdict(client, tmp_path):
-    tid, ws, sha = _seed_clean(client, tmp_path)
+    tid, _ws, _sha = _seed_clean(client, tmp_path)
     snap = _snapshot(client, tid)
     hint = _snap_item(snap, 'Q7.4')
     assert hint['kind'] == 'hint'
@@ -774,7 +774,7 @@ def test_ac15b_hint_never_changes_verdict(client, tmp_path):
 
 # ── AC-16 ~ AC-21 ─────────────────────────────────────────────────────────
 def test_ac16_force_bypasses_only_uncovered(client, tmp_path):
-    tid, ws, _ = _seed_clean(client, tmp_path)
+    tid, _ws, _ = _seed_clean(client, tmp_path)
     r = _approve(client, tid, force=True, force_reason='紧急放行')
     assert r.status_code == 200, r.text
     body = r.json()
@@ -789,7 +789,7 @@ def test_ac16_force_bypasses_only_uncovered(client, tmp_path):
 
 
 def test_ac17_hard_fail_cannot_be_forced(client, tmp_path):
-    tid, ws, _ = _seed_clean(client, tmp_path, test=TEST_PARTIAL)
+    tid, _ws, _ = _seed_clean(client, tmp_path, test=TEST_PARTIAL)
     r = _approve(client, tid, force=True, force_reason='强推')
     d = _detail_of(r)
     _assert_gap_block(d, verdict='HARD_FAIL', qid='Q1.3', force_allowed=False)
@@ -798,7 +798,7 @@ def test_ac17_hard_fail_cannot_be_forced(client, tmp_path):
 
 def test_ac18_gate_off_still_snapshots_and_events(client, tmp_path, monkeypatch):
     monkeypatch.setenv('MIO_PREAPPROVAL_GAP_GATE', 'off')
-    tid, ws, _ = _seed_clean(client, tmp_path)
+    tid, _ws, _ = _seed_clean(client, tmp_path)
     r = _approve(client, tid)
     assert r.status_code == 200, r.text
     gate = r.json()['gap_gate']
@@ -811,7 +811,7 @@ def test_ac18_gate_off_still_snapshots_and_events(client, tmp_path, monkeypatch)
 
 
 def test_ac19_legacy_without_gap_review_is_not_exempt(client, tmp_path):
-    tid, ws, sha = _seed_clean(client, tmp_path)
+    tid, _ws, _sha = _seed_clean(client, tmp_path)
     with Session(engine) as db:
         t = db.get(Task, tid)
         statuses = dict(t.doc_statuses or {})
@@ -829,7 +829,7 @@ def test_ac19_legacy_without_gap_review_is_not_exempt(client, tmp_path):
 
 
 def test_ac20_all_clear_returns_200(client, tmp_path):
-    tid, ws, sha = _seed_clean(client, tmp_path)
+    tid, _ws, sha = _seed_clean(client, tmp_path)
     snap = _snapshot(client, tid)
     assert not [b for b in snap['items']
                 if b['kind'] == 'hard' and b['machine_result'] in ('FAIL', 'ERROR')], snap['items']
@@ -848,7 +848,7 @@ def test_ac20_all_clear_returns_200(client, tmp_path):
 
 def test_ac21_self_review_deny_invalidates_confirmation(client, tmp_path, monkeypatch):
     monkeypatch.setenv('MIO_GAP_SELF_REVIEW', 'deny')
-    tid, ws, _ = _seed_clean(client, tmp_path)
+    tid, _ws, _ = _seed_clean(client, tmp_path)
     confirmed = _confirm(client, tid, sorted(EXPLICIT_QID_SET))
     assert confirmed.status_code == 200, confirmed.text
 

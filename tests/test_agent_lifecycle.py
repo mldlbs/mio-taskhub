@@ -225,7 +225,7 @@ def test_ingest_lifecycle_idempotent(tmp_path):
     def run(*a):
         return subprocess.run(  # noqa: S603
             [sys.executable, str(SCRIPT), *a],
-            capture_output=True, text=True, env=env, timeout=60)
+            capture_output=True, text=True, env=env, timeout=60, check=False)
 
     dry = run("--dry-run")
     assert dry.returncode == 0, dry.stderr

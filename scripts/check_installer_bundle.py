@@ -114,7 +114,7 @@ def _check_single_file(bundled_setup: Path, live_uninstall) -> list:
             "应运行 scripts/make_setup.py 合并" % bundled_setup.name)
         return problems
 
-    offset, plen = marker
+    _offset, plen = marker
     # 解到**专属临时目录**并在 finally 里整目录 rmtree ——
     # `extract_embedded_payload` 默认 mkdtemp，只删文件的话
     # %TEMP% 里会留下一个空目录（实测每跑一次 checklist 多一个）。

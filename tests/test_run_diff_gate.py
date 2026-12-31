@@ -45,6 +45,7 @@ def _git(ws, *args):
         ["git", *args], cwd=ws, capture_output=True, text=True,  # noqa: S607
         encoding="utf-8", errors="replace", timeout=20,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    check=False,
     )
 
 
@@ -532,7 +533,7 @@ def test_differs_detects_dirty_workspace_no_change(tmp_path):
     ws = tmp_path / "repo"
     ws.mkdir()
     def run(*a):
-        return subprocess.run(["git", *a], cwd=str(ws), capture_output=True, text=True)  # noqa: S603, S607
+        return subprocess.run(["git", *a], cwd=str(ws), capture_output=True, text=True, check=False)  # noqa: S603, S607
     run("init")
     run("config", "user.email", "t@t.t")
     run("config", "user.name", "t")

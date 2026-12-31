@@ -36,7 +36,7 @@ def test_db_module_fails_closed_on_relative_path(tmp_path):
     env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1])
     proc = subprocess.run(
         [sys.executable, "-c", "import mio_taskhub.db"],
-        cwd=tmp_path, env=env, capture_output=True, text=True)
+        cwd=tmp_path, env=env, capture_output=True, text=True, check=False)
     assert proc.returncode != 0
     assert "MIO_TASKHUB_DB" in (proc.stderr + proc.stdout)
     assert not (tmp_path / "relative-taskhub.db").exists()

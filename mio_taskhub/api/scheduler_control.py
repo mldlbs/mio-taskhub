@@ -76,6 +76,7 @@ def _node_processes() -> list[dict]:
         r = subprocess.run(
             ["wmic", "process", "where", "name='node.exe'", "get", "ProcessId,CommandLine", "/format:csv"],  # noqa: S607
             capture_output=True, text=True, timeout=15, creationflags=_NO_WINDOW,
+        check=False,
         )
         if r.returncode == 0 and r.stdout:
             out = []
@@ -98,6 +99,7 @@ def _node_processes() -> list[dict]:
              "Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | "
              "ForEach-Object { \"$($_.ProcessId)`t$($_.CommandLine)\" }"],
             capture_output=True, text=True, timeout=20, creationflags=_NO_WINDOW,
+        check=False,
         )
         out = []
         for line in r.stdout.splitlines():
@@ -223,7 +225,7 @@ def _kill(pid: int) -> bool:
     try:
         r = subprocess.run(["taskkill", "/F", "/PID", str(pid)],  # noqa: S603, S607
                            capture_output=True, text=True, timeout=10,
-                           creationflags=_NO_WINDOW)
+                           creationflags=_NO_WINDOW, check=False)
         return r.returncode == 0
     except Exception:
         return False

@@ -62,7 +62,7 @@ def test_classify_failure_exhaustive():
 
 
 def test_collect_synthetic(tmp_path):
-    db, conn = _mk_db(tmp_path, n_tasks=6)
+    _db, conn = _mk_db(tmp_path, n_tasks=6)
     try:
         # 任务结局：0-1 COMPLETED, 2-3 FAILED, 4 CANCELLED, 5 QUEUED
         states = ["completed", "completed", "failed", "failed", "cancelled", "queued"]
@@ -101,7 +101,7 @@ def test_collect_synthetic(tmp_path):
 
 def test_collect_gate_pass_synthetic(tmp_path):
     """n≥100 + reaper≥30 时门控全绿。"""
-    db, conn = _mk_db(tmp_path, n_tasks=120)
+    _db, conn = _mk_db(tmp_path, n_tasks=120)
     try:
         for i in range(120):
             st = "completed" if i < 100 else ("failed" if i < 110 else "cancelled")
@@ -140,12 +140,12 @@ def test_cli_min_n_gate(tmp_path):
         conn.close()
     # n=3 < min-n=100 → exit 1
     proc = subprocess.run([PY, str(SCRIPT), "--db", str(db), "--min-n", "100"],  # noqa: S603
-                          capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+                          capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, check=False)
     assert proc.returncode == 1, proc.stderr
     assert "FAIL" in proc.stderr
     # min-n=3 → exit 0
     proc2 = subprocess.run([PY, str(SCRIPT), "--db", str(db), "--min-n", "3", "--json"],  # noqa: S603
-                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, check=False)
     assert proc2.returncode == 0, proc2.stderr
     data = json.loads(proc2.stdout)
     assert data["n_first_start"] == 3
@@ -158,7 +158,7 @@ def test_cli_real_db_smoke():
     if not db.exists():
         pytest.skip("real db not found")
     proc = subprocess.run([PY, str(SCRIPT), "--db", str(db), "--json"],  # noqa: S603
-                          capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+                          capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, check=False)
     assert proc.returncode in (0, 1), proc.stderr
     data = json.loads(proc.stdout)
     assert "n_first_start" in data

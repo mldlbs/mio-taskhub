@@ -78,7 +78,7 @@ def _put(tid, kind, content):
 
 
 def test_api_ratchet_blocks_regression_and_force(tmp_path):
-    tid, ws = _mk(tmp_path)
+    tid, _ws = _mk(tmp_path)
     assert _put(tid, 'spec', GOOD_SPEC).status_code == 200
     # 首次推进到 review → 建基线 score=100（review 也在棘轮状态集里）
     assert client.post(f'/api/v1/tasks/{tid}/doc/spec/status',
@@ -123,7 +123,7 @@ def test_check_ratchet_test_cases_metric():
 
 def test_api_ratchet_disabled_by_env(tmp_path, monkeypatch):
     monkeypatch.setenv('MIO_RATCHET_DISABLED', '1')
-    tid, ws = _mk(tmp_path)
+    tid, _ws = _mk(tmp_path)
     assert _put(tid, 'spec', GOOD_SPEC).status_code == 200
     assert client.post(f'/api/v1/tasks/{tid}/doc/spec/status',
                        json={'state': 'review'}).status_code == 200

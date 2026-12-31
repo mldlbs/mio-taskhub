@@ -125,7 +125,7 @@ def _run(repo: Path, test_path: str) -> dict:
             [sys.executable, "-m", "pytest", test_path, "-q",
              "-p", "no:cacheprovider"],
             cwd=repo, env=env, capture_output=True, text=True,
-            timeout=TIMEOUT_S)
+            timeout=TIMEOUT_S, check=False)
         duration = time.time() - started
         return {"returncode": proc.returncode,
                 "output": (proc.stdout + proc.stderr)[-2000:],

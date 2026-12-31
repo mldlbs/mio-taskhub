@@ -48,7 +48,7 @@ def _fetch_observer_insights(limit: int = 5, timeout: float = 15.0) -> list:
         proc = subprocess.run([*cli, "--json", "observer", "insights", "--base-dir", mio_runtime.observer_base_dir()],  # noqa: S603
                               capture_output=True, text=True,
                               encoding="utf-8", errors="replace", timeout=timeout,
-                              creationflags=_CREATE_NO_WINDOW)
+                              creationflags=_CREATE_NO_WINDOW, check=False)
         if proc.returncode != 0:
             return []
         data = json.loads(proc.stdout or "[]")
@@ -118,7 +118,7 @@ def _generate_ideas(goal: str, context: str, timeout: float = 120.0,  # noqa: C9
         try:
             proc = subprocess.run(args, capture_output=True, text=True,  # noqa: S603
                                   encoding="utf-8", errors="replace", timeout=timeout,
-                                  creationflags=_CREATE_NO_WINDOW)
+                                  creationflags=_CREATE_NO_WINDOW, check=False)
         except subprocess.TimeoutExpired:
             raise HTTPException(504, f"creativity generate 超时（{int(timeout)}s）")
         if proc.returncode != 0:

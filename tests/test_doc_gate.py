@@ -72,7 +72,7 @@ def test_check_fr_trace_missing_blocks(monkeypatch):
 def test_check_fr_trace_all_present(monkeypatch):
     content = "需求：FR-1 登录；FR-2 登出"
     monkeypatch.setattr(fr, "collect_diff_frs", lambda *a, **k: {"FR-1", "FR-2"})
-    allow, reason = fr.check_fr_trace("1", "L", "R", requirement_content=content)
+    allow, _reason = fr.check_fr_trace("1", "L", "R", requirement_content=content)
     assert allow is True
 
 
@@ -87,7 +87,7 @@ def test_check_doc_approved_ok(monkeypatch):
         "doc_statuses": {"spec": {"state": "approved"}, "api": {"state": "approved"},
                          "plan": {"state": "approved"}},
     })
-    allow, reason = ca.check_doc_approved("1")
+    allow, _reason = ca.check_doc_approved("1")
     assert allow is True
 
 
@@ -127,7 +127,7 @@ def test_check_doc_approved_review_doc_does_not_track(monkeypatch):
         "doc_statuses": {},
         "doc_paths": {"review": "docs/taskhub/0712a33e/review.md"},
     })
-    allow, reason = ca.check_doc_approved("1")
+    allow, _reason = ca.check_doc_approved("1")
     assert allow is True
 
 

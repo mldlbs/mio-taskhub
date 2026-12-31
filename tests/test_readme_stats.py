@@ -12,6 +12,7 @@ def _run(*args):
     return subprocess.run(  # noqa: S603
         [sys.executable, str(SCRIPT), *args],
         capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=REPO,
+    check=False,
     )
 
 
@@ -20,6 +21,7 @@ def test_license_tracked():
     r = subprocess.run(
         ["git", "ls-files", "LICENSE"],  # noqa: S607
         capture_output=True, text=True, cwd=REPO,
+    check=False,
     )
     assert r.stdout.strip() == "LICENSE"
     content = (REPO / "LICENSE").read_text(encoding="utf-8")

@@ -344,10 +344,10 @@ def _code_binding() -> dict:
     try:
         commit = subprocess.run(
             ["git", "rev-parse", "HEAD"], capture_output=True, text=True,  # noqa: S607
-            cwd=ROOT, timeout=10).stdout.strip() or "unknown"
+            cwd=ROOT, timeout=10, check=False).stdout.strip() or "unknown"
         status = subprocess.run(
             ["git", "status", "--porcelain"], capture_output=True, text=True,  # noqa: S607
-            cwd=ROOT, timeout=10).stdout
+            cwd=ROOT, timeout=10, check=False).stdout
         dirty = bool(status.strip())
     except Exception:
         pass

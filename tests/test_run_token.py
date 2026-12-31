@@ -110,7 +110,7 @@ def test_submit_result_wrong_token_403(tmp_path):
 
 def test_submit_result_failure_correct_token_passes_token_gate(tmp_path):
     """失败提交不带 ReadEvidence 门控：token 正确时应越过凭据关（进入业务流转）。"""
-    resp, tid = _mk_claimed(tmp_path)
+    resp, _tid = _mk_claimed(tmp_path)
     r = client.post(f"/api/v1/runs/{resp['id']}/result",
                     params={"agent": "tok-agent"},
                     headers={"X-Run-Token": resp["run_token"]},
@@ -133,7 +133,7 @@ def test_idempotent_reclaim_token_roundtrip(tmp_path):
 
 
 def test_idempotent_reclaim_wrong_token_403(tmp_path):
-    resp, _tid = _mk_claimed(tmp_path)
+    _resp, _tid = _mk_claimed(tmp_path)
     r = client.post("/api/v1/tasks/claim",
                     params={"agent": "tok-agent", "run_token": "nope"})
     assert r.status_code == 403, r.text

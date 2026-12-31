@@ -33,7 +33,7 @@ def test_build_sample_shape_and_determinism(tmp_path):
             [("m1", "hn"), ("m2", "hn"), ("m3", "doc.requirement")],
         )
     a, ma = build_sample(db, n=2, seed=7)
-    b, mb = build_sample(db, n=2, seed=7)
+    b, _mb = build_sample(db, n=2, seed=7)
     assert [x["material_id"] for x in a] == [x["material_id"] for x in b]
     assert len(a) == 2
     assert ma["sampled"] == 2

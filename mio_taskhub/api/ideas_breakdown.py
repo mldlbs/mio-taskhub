@@ -117,7 +117,7 @@ def breakdown_idea(idea_id: str, body: dict, db: Session = Depends(get_session))
         _check_cycles(created)
         if i.status != IdeaStatus.BROKEN_DOWN:
             transition_idea_status(i, IdeaStatus.BROKEN_DOWN, db, actor="user", source="breakdown")
-        idea_event, task_events = _emit_breakdown_events(db, idea_id, created)
+        _idea_event, _task_events = _emit_breakdown_events(db, idea_id, created)
         db.add(i)
         db.commit()
         db.refresh(i)

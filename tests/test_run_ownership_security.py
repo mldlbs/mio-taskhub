@@ -54,7 +54,7 @@ def _result_event_count(run_id):
 
 # ── TC-S1：非所有者发心跳 → 403，且 Run 未被改动 ────────────────────────
 def test_tc_s1_heartbeat_by_non_owner_is_forbidden():
-    task_id, run_id = _setup_claimed_task("HB ownership")
+    _task_id, run_id = _setup_claimed_task("HB ownership")
     before = _run_row(run_id)
     assert before.state.value == "claimed"
 

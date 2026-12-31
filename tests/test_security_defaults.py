@@ -41,17 +41,17 @@ def test_check_url_default_blocks_loopback():
 
 
 def test_check_url_blocks_link_local_metadata():
-    ok, reason = check_outbound_url("http://169.254.169.254/latest/meta-data/")
+    ok, _reason = check_outbound_url("http://169.254.169.254/latest/meta-data/")
     assert ok is False
 
 
 def test_check_url_allows_public():
-    ok, reason = check_outbound_url("http://example.com/hook")
+    ok, _reason = check_outbound_url("http://example.com/hook")
     assert ok is True
 
 
 def test_check_url_allow_private_overrides():
-    ok, reason = check_outbound_url("http://10.0.0.5/notify", allow_private=True)
+    ok, _reason = check_outbound_url("http://10.0.0.5/notify", allow_private=True)
     assert ok is True
 
 

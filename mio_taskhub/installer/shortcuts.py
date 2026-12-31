@@ -58,6 +58,7 @@ def create_shortcut(link_path, target, arguments="", working_dir=None,
              "Bypass", "-EncodedCommand", encoded],
             capture_output=True, timeout=30,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        check=False,
         )
     except (OSError, subprocess.SubprocessError):
         return False

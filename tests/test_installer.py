@@ -852,7 +852,7 @@ def test_embedded_payload_roundtrip(tmp_path):
 
     marker = embedded.read_embedded_marker(exe)
     assert marker, "读不到内嵌标记"
-    offset, plen = marker
+    _offset, plen = marker
     assert plen == payload.stat().st_size
 
     out = embedded.extract_embedded_payload(exe, tmp_path / "out")
@@ -915,7 +915,7 @@ def test_make_setup_script_merges_and_verifies(tmp_path):
         [sys.executable, str(repo / "scripts" / "make_setup.py"),
          "--setup", str(setup), "--payload", str(payload),
          "--out", str(out), "--verify"],
-        capture_output=True, text=True, timeout=120)
+        capture_output=True, text=True, timeout=120, check=False)
     assert r.returncode == 0, r.stdout + r.stderr
     assert out.exists() and out.stat().st_size > setup.stat().st_size
 

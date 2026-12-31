@@ -377,7 +377,7 @@ def _make_shim(tmp_path, monkeypatch, with_js=True, with_node=True):
 
 def test_mio_cli_converts_cmd_shim_to_node_direct(monkeypatch, tmp_path):
     """解析到 mio.cmd 且 runtime 包在位 → node 直调 bin/mio.js（%* 吞参绕过）。"""
-    shim, prefix = _make_shim(tmp_path, monkeypatch)
+    _shim, prefix = _make_shim(tmp_path, monkeypatch)
     cmd = mio.mio_cli()
     assert cmd == [str(tmp_path / "node.exe"),
                    str(prefix.joinpath(*mio._RUNTIME_JS_REL))]

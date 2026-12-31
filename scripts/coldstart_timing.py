@@ -65,12 +65,13 @@ def kill_hub(exe_name: str = "mio-taskhub.exe") -> int:
         out = subprocess.run(  # noqa: S603
             ["tasklist", "/FI", f"IMAGENAME eq {exe_name}", "/FO", "CSV", "/NH"],  # noqa: S607
             capture_output=True, text=True, timeout=10,
+        check=False,
         ).stdout
         for line in out.splitlines():
             parts = [p.strip('"') for p in line.split('","')]
             if len(parts) >= 2 and parts[1].isdigit():
                 subprocess.run(["taskkill", "/PID", parts[1], "/F"],  # noqa: S603, S607
-                               capture_output=True, timeout=10)
+                               capture_output=True, timeout=10, check=False)
                 killed += 1
     except Exception:
         pass

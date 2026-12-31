@@ -116,12 +116,12 @@ def _row_stats(conn: sqlite3.Connection) -> dict:
 
 def _head() -> str:
     return subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True,  # noqa: S607
-                          text=True, timeout=10).stdout.strip()
+                          text=True, timeout=10, check=False).stdout.strip()
 
 
 def _dirty() -> bool:
     status = subprocess.run(["git", "status", "--porcelain"], capture_output=True,  # noqa: S607
-                            text=True, timeout=10).stdout
+                            text=True, timeout=10, check=False).stdout
     return bool(status.strip())
 
 
@@ -189,7 +189,7 @@ def app_read(db: Path) -> tuple[bool, str]:
     env = os.environ.copy()
     env["MIO_TASKHUB_DB"] = str(db)
     proc = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env,  # noqa: S603
-                          capture_output=True, text=True, timeout=120)
+                          capture_output=True, text=True, timeout=120, check=False)
     if proc.returncode != 0:
         return False, (proc.stderr or proc.stdout)[-500:]
     return True, proc.stdout.strip()

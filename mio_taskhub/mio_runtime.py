@@ -650,7 +650,7 @@ def run_mio(args: list[str], timeout: float = 300.0) -> dict:
     try:
         r = subprocess.run(cmd + list(args), capture_output=True, text=True,  # noqa: S603
                            encoding="utf-8", errors="replace", timeout=timeout,
-                           creationflags=_CREATE_NO_WINDOW)
+                           creationflags=_CREATE_NO_WINDOW, check=False)
         return {"ok": r.returncode == 0, "code": r.returncode,
                 "stdout": r.stdout or "", "stderr": r.stderr or ""}
     except subprocess.TimeoutExpired:
@@ -749,7 +749,7 @@ def _prefix_candidates() -> list[Path]:
         try:
             root = subprocess.run([npm, "root", "-g"], capture_output=True,  # noqa: S603
                                   text=True, timeout=10,
-                                  creationflags=_CREATE_NO_WINDOW)
+                                  creationflags=_CREATE_NO_WINDOW, check=False)
             if root.returncode == 0:
                 rp = Path((root.stdout or "").strip())
                 if rp.is_dir():

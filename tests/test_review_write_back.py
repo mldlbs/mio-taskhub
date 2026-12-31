@@ -152,7 +152,7 @@ class TestBrief:
 
 class TestDecideWithoutMeeting:
     def test_candidate_can_decide_without_dirty_message(self, tmp_path):
-        tid, ids = _extract(tmp_path)
+        _tid, ids = _extract(tmp_path)
         _force_candidate(ids)
         r = client.post('/api/v1/reviews/points/' + ids[0] + '/decide',
                         json={'action': 'confirm', 'rationale': '确认按当前口径定稿'})
@@ -164,7 +164,7 @@ class TestDecideWithoutMeeting:
                 DiscussionMessage.discussion_id == '').count() == 0
 
     def test_rationale_stored_as_note_verbatim(self, tmp_path):
-        tid, ids = _extract(tmp_path)
+        _tid, ids = _extract(tmp_path)
         _force_candidate(ids)
         rationale = '这是评审人的批注原话不要改'
         r = client.post('/api/v1/reviews/points/' + ids[0] + '/decide', json={
@@ -193,7 +193,7 @@ class TestDecideWithoutMeeting:
 
 
     def test_terminal_point_can_backfill_decision_without_changing_verdict(self, tmp_path):
-        tid, ids = _extract(tmp_path)
+        _tid, ids = _extract(tmp_path)
         _force_candidate(ids)
         confirm = client.post('/api/v1/reviews/points/' + ids[0] + '/decide',
                               json={'action': 'confirm', 'reviewer': 'alice',
@@ -298,7 +298,7 @@ class TestWriteBack:
         assert decision_id in text  # action=decide 的 Decision id 进入写回表格
 
     def test_write_back_emits_event_and_skipped_kinds(self, tmp_path):
-        tid, ids, (r1, r2) = self._prepare(tmp_path)
+        tid, _ids, (_r1, _r2) = self._prepare(tmp_path)
         resp = client.post('/api/v1/reviews/' + tid + '/write-back',
                            json={'kinds': ['spec', 'api']})
         assert resp.status_code == 200, resp.text
@@ -310,13 +310,13 @@ class TestWriteBack:
             assert 'written' in (ev[-1].payload or '')
 
     def test_write_back_all_kinds_when_kinds_omitted(self, tmp_path):
-        tid, ids, (r1, r2) = self._prepare(tmp_path)
+        tid, _ids, (_r1, _r2) = self._prepare(tmp_path)
         resp = client.post('/api/v1/reviews/' + tid + '/write-back', json={})
         assert resp.status_code == 200, resp.text
         assert [w['kind'] for w in resp.json()['written']] == ['spec']
 
     def test_no_terminal_points_returns_422(self, tmp_path):
-        tid, ids = _extract(tmp_path)
+        tid, _ids = _extract(tmp_path)
         resp = client.post('/api/v1/reviews/' + tid + '/write-back',
                            json={'kinds': ['spec']})
         assert resp.status_code == 422

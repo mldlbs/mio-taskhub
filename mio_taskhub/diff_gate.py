@@ -122,6 +122,7 @@ def _git(workspace: str, *args: str) -> tuple[int, str, str]:
         errors="replace",
         timeout=GIT_TIMEOUT_SEC,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    check=False,
     )
     return proc.returncode, proc.stdout or "", proc.stderr or ""
 

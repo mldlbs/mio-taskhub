@@ -410,7 +410,7 @@ def test_sweep_keeps_fresh_run_when_agent_offline():
 def test_sweep_keeps_run_within_baseline_when_agent_offline():
     """run 心跳落后 71s（实测生产值）仍在基线内 → 不得判死。"""
     from mio_taskhub.models import Run, RunState
-    tid, rid = _claim_offline_agent_task("baseline-offline", "baseline-offline-task", 600)
+    _tid, rid = _claim_offline_agent_task("baseline-offline", "baseline-offline-task", 600)
     with Session(engine) as s:
         run = s.get(Run, rid)
         run.last_heartbeat = datetime.now(timezone.utc) - timedelta(seconds=71)
@@ -429,7 +429,7 @@ def test_sweep_keeps_run_within_baseline_when_agent_offline():
 def test_offline_agent_reclaim_capped_at_baseline():
     """agent OFFLINE 时有效超时被收紧到基线：落后 130s 仍超出基线 → 回收。"""
     from mio_taskhub.models import Run
-    tid, rid = _claim_offline_agent_task("capped-offline", "capped-offline-task", 600)
+    _tid, rid = _claim_offline_agent_task("capped-offline", "capped-offline-task", 600)
     with Session(engine) as s:
         run = s.get(Run, rid)
         run.last_heartbeat = datetime.now(timezone.utc) - timedelta(seconds=130)

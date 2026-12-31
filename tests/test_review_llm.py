@@ -40,7 +40,7 @@ def test_delete_instruction_ignored_point_count_preserved():
         {'id': 'RP-a-02', 'drop_point': True},
     ]}
     pts = _pts()
-    out, n, why = enhance(pts, lambda pts, ctx: raw)
+    out, n, _why = enhance(pts, lambda pts, ctx: raw)
     assert len(out) == len(pts) == 2  # 点数不变
     assert n == 0
     assert all(p['why_it_matters'] == '' for p in out)

@@ -33,7 +33,7 @@ def _commit() -> str:
         return env
     return subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT,  # noqa: S607
                           capture_output=True, text=True,
-                          timeout=10).stdout.strip()
+                          timeout=10, check=False).stdout.strip()
 
 
 def _sign(secret: str, payload: dict) -> str:

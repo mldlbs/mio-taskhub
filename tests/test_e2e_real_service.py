@@ -154,10 +154,10 @@ def test_full_lifecycle_over_real_http(server):
     assert st == 200, claim
     run_id = claim["id"]
 
-    st, hb = srv.post(f"/runs/{run_id}/heartbeat", {"progress": 50, "checkpoint": "mid"})
+    st, _hb = srv.post(f"/runs/{run_id}/heartbeat", {"progress": 50, "checkpoint": "mid"})
     assert st == 200
 
-    st, res = srv.post(f"/runs/{run_id}/result",
+    st, _res = srv.post(f"/runs/{run_id}/result",
                        {"success": True, "result": "done over real http"})
     assert st == 200
 
@@ -249,13 +249,13 @@ def test_quantified_baseline(server):
     lat = []
     ok = 0
     for i in range(n):
-        st, t = srv.post("/tasks", {"title": f"bench-{i}", "stage": "ready"})
+        _st, t = srv.post("/tasks", {"title": f"bench-{i}", "stage": "ready"})
         tid = t["id"]
         t0 = time.perf_counter()
-        st, claim = srv.claim("bench-agent", tid)
+        _st, claim = srv.claim("bench-agent", tid)
         lat.append((time.perf_counter() - t0) * 1000)
-        st, _ = srv.post(f"/runs/{claim['id']}/result", {"success": True, "result": "ok"})
-        st, fetched = srv.get(f"/tasks/{tid}")
+        _st, _ = srv.post(f"/runs/{claim['id']}/result", {"success": True, "result": "ok"})
+        _st, fetched = srv.get(f"/tasks/{tid}")
         if fetched["state"] == "completed":
             ok += 1
 

@@ -273,7 +273,7 @@ def c2():
 def c3():
     """期望（正面）：MCP 通道默认拒 destructive。"""
     from mio_taskhub import mcp_risk
-    allowed, reason = mcp_risk.check("POST", "/tasks/abc/doc/spec/status")
+    allowed, _reason = mcp_risk.check("POST", "/tasks/abc/doc/spec/status")
     _report("C3", "有" if not allowed else "缺",
             f"默认拦截 set_doc_status：allowed={allowed}")
     _report("C3b", "绕", "MIO_MCP_ALLOW_DESTRUCTIVE=1 可放行全部 destructive")

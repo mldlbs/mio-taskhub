@@ -77,7 +77,7 @@ class TestExtract:
     def test_skip_meta_sections(self):
         content = ('## 文档信息\n\n| 项 | 值 |\n|---|---|\n| 状态 | approved |\n\n'
                    '## 3. 功能需求\n\n- FR-1 / 定义 / 四级阈值\n')
-        pts, stats = extract_review_points(content, 'abcd1234')
+        pts, _stats = extract_review_points(content, 'abcd1234')
         assert all('文档信息' not in p['anchor'] for p in pts)
         assert any('FR-1' in p['claim'] for p in pts)
 

@@ -311,7 +311,7 @@ def gap_snapshot(task_id: str, kind: str, request: Request, history: bool = Quer
             out.append(row)
         return {'task_id': task_id, 'kind': kind, 'history': out, 'limit': limit}
 
-    statuses, entry, gr, old_sha, sha = _load_gap(db, t, kind)
+    statuses, entry, gr, _old_sha, sha = _load_gap(db, t, kind)
     entry['gap_review'] = gr
     statuses[kind] = entry
     t.doc_statuses = statuses

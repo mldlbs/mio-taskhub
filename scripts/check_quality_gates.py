@@ -71,6 +71,7 @@ def scan_security() -> tuple[Counter, dict[str, list[str]]]:
         [_ruff_exe(), "check", "--no-cache", "--ignore-noqa", "--select", SECURITY_RULES,
          "--output-format", "json", "mio_taskhub", "scripts", "tests"],
         cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace",
+    check=False,
     )
     counts: Counter = Counter()
     positions: dict[str, list[str]] = {}
@@ -176,7 +177,7 @@ def scan_types() -> tuple[Counter, str | None]:
     exe = _mypy_python()
     cmd = [exe, "-m", "mypy", "--ignore-missing-imports", "--no-error-summary", "mio_taskhub"]
     proc = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True,  # noqa: S603
-                          encoding="utf-8", errors="replace")
+                          encoding="utf-8", errors="replace", check=False)
     if "No module named mypy" in proc.stderr or (proc.returncode == 1 and not proc.stdout.strip()):
         return Counter(), "mypy 未安装：请 pip install -e '.[dev]'"
     counts: Counter = Counter()

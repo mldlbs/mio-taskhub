@@ -90,6 +90,7 @@ def test_behavior_verification_passes():
         encoding="utf-8",
         errors="replace",   # Windows 默认 cp1252 解不动 node 的中文错误输出
         timeout=180,
+    check=False,
     )
     assert proc.returncode == 0, (
         "verify-error-code.mjs 断言失败：\nstdout=%s\nstderr=%s"

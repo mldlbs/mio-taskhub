@@ -82,6 +82,7 @@ def _process_info() -> list[dict[str, Any]]:
         r = subprocess.run(  # noqa: S603
             ["powershell", "-NoProfile", "-Command", cmd],  # noqa: S607
             capture_output=True, text=True, timeout=10,
+        check=False,
         )
         raw = (r.stdout or "").strip()
         if not raw:

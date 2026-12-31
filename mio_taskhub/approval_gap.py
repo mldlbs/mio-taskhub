@@ -454,7 +454,7 @@ def run_checks(db, t, kind: str, current_sha: str | None, docs: dict[str, str]) 
         if isinstance(raw, str) and raw.strip().startswith(('[', '{')):
             json.loads(raw)  # 解析失败即抛 → ERROR
         return True
-    dep_json_ok, dep_json_err = _try(_dep_json_ok)
+    _dep_json_ok_res, dep_json_err = _try(_dep_json_ok)
     if dep_json_err:
         errors.append(('Q4.2', dep_json_err))
 
@@ -537,7 +537,7 @@ def run_checks(db, t, kind: str, current_sha: str | None, docs: dict[str, str]) 
         from mio_taskhub.completion_gate import build_readiness
         return build_readiness(db, t)
 
-    readiness, err = _try(_build_readiness)
+    _readiness, err = _try(_build_readiness)
     if err:
         errors.append(('Q7.1', err))
         errors.append(('Q7.2', err))

@@ -33,7 +33,7 @@ def git_info(repo: Path) -> dict:
     def _run(*args):
         return subprocess.run(  # noqa: S603
             ["git", *args], cwd=str(repo), capture_output=True,  # noqa: S607
-            text=True, encoding="utf-8", errors="replace")
+            text=True, encoding="utf-8", errors="replace", check=False)
 
     head = _run("rev-parse", "HEAD")
     if head.returncode != 0:
@@ -105,7 +105,7 @@ def _run_pytest_once(repo: Path, pytest_args: str | None = None) -> dict:
             argv.extend(pytest_args.split())
         r = subprocess.run(argv, cwd=str(repo), env=env,  # noqa: S603
                            capture_output=True, text=True,
-                           encoding="utf-8", errors="replace")
+                           encoding="utf-8", errors="replace", check=False)
         combined = (r.stdout or "") + "\n" + (r.stderr or "")
         # 摘要在 coverage 表格之后：全文搜索含 "passed" 且带耗时的行
         summary_line = None

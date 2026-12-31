@@ -80,7 +80,7 @@ def replay(samples, extract_fn, weak=None):
         pts, _ = extract_fn(content, '00000000')
         hits, weak_hits = [], []
         for label, pats in s['golden']:
-            p, pat = find_hit(pats, pts, s.get('scope'))
+            p, _pat = find_hit(pats, pts, s.get('scope'))
             if p is None:
                 hits.append((label, 'MISS', None))
             elif (s['name'], label) in weak:

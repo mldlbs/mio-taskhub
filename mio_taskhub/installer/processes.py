@@ -127,6 +127,7 @@ def _taskkill_tree(pid: int) -> None:
             ["taskkill", "/F", "/PID", str(pid)],  # noqa: S607
             capture_output=True, timeout=15,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        check=False,
         )
 
 

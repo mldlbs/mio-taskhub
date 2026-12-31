@@ -43,7 +43,7 @@ def run_git(*args):
     # UnicodeDecodeError（reader 线程炸掉 → p.stdout=None → 钩子崩溃误拦 push，
     # 2026-09-27 实测）。显式按 UTF-8 解码，坏字节替换不中断。
     return subprocess.run(["git", *args], capture_output=True, text=True,  # noqa: S603, S607
-                          encoding="utf-8", errors="replace")
+                          encoding="utf-8", errors="replace", check=False)
 
 
 # taskhub 的真实任务 id 是 8 位十六进制（如 b3f970b4），旧正则只认数字会把

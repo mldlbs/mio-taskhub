@@ -22,7 +22,7 @@ def test_classify_status_heuristic():
     assert b == ar.BUCKET_TRULY_DEAD
     b, _ = ar.classify({"run_id": "x", "agent_status": "online"}, {})
     assert b == ar.BUCKET_LINK_BROKEN
-    b, reason = ar.classify({"run_id": "x", "agent_status": None}, {})
+    b, _reason = ar.classify({"run_id": "x", "agent_status": None}, {})
     assert b == ar.BUCKET_INSUFFICIENT
 
 
