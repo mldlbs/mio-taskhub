@@ -7,11 +7,11 @@ import reactRefresh from 'eslint-plugin-react-refresh';
 import globals from 'globals';
 
 export default [
-  { ignores: ['dist', 'landing', 'node_modules', 'scripts'] },
+  { ignores: ['dist', 'landing', 'node_modules'] },
   {
     // 与 Python 侧 RUF100 对齐：重构后不再需要的 disable 注释必须清掉
     linterOptions: { reportUnusedDisableDirectives: 'error' },
-    files: ['**/*.{js,jsx}'],
+    files: ['**/*.{js,jsx,mjs}'],
     languageOptions: {
       ecmaVersion: 2023,
       globals: { ...globals.browser },
@@ -40,5 +40,10 @@ export default [
       'react-hooks/exhaustive-deps': 'warn',
       'react-refresh/only-export-components': 'warn',
     },
+  },
+  {
+    // scripts/ 下的校验脚本运行于 Node，使用 process/require 等全局对象
+    files: ['scripts/**/*.mjs'],
+    languageOptions: { globals: { ...globals.node } },
   },
 ];

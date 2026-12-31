@@ -38,6 +38,22 @@ PY_NOQA = re.compile(r"#\s*noqa:[^\r\n]*")
 JS_DISABLE = re.compile(r"eslint-disable(?:-next-line)?[^\r\n]*")
 
 
+def _scan_js() -> tuple[Counter, dict[str, list[str]]]:
+    counts: Counter = Counter()
+    positions: dict[str, list[str]] = {rule: [] for rule in JS_RULES}
+    for sub in ("web/src", "web/scripts"):
+        for path in (ROOT / sub).rglob("*.js*"):
+            for lineno, line in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+                m = JS_DISABLE.search(line)
+                if not m:
+                    continue
+                for rule in JS_RULES:
+                    if re.search(r"\b" + re.escape(rule) + r"\b", m.group(0)):
+                        counts[rule] += 1
+                        positions[rule].append(f"{path.relative_to(ROOT).as_posix()}:{lineno}")
+    return counts, positions
+
+
 def scan() -> tuple[Counter, dict[str, list[str]]]:
     """返回 (按规则计数, 按规则→'文件:行:匹配文本')。"""
     counts: Counter = Counter()
@@ -54,16 +70,10 @@ def scan() -> tuple[Counter, dict[str, list[str]]]:
                         counts[rule] += 1
                         positions[rule].append(f"{path.relative_to(ROOT).as_posix()}:{lineno}")
 
-    for path in (ROOT / "web" / "src").rglob("*.js*"):
-        for lineno, line in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
-            m = JS_DISABLE.search(line)
-            if not m:
-                continue
-            for rule in JS_RULES:
-                if re.search(r"\b" + re.escape(rule) + r"\b", m.group(0)):
-                    counts[rule] += 1
-                    positions[rule].append(f"{path.relative_to(ROOT).as_posix()}:{lineno}")
-
+    js_counts, js_positions = _scan_js()
+    counts.update(js_counts)
+    for rule in JS_RULES:
+        positions[rule].extend(js_positions[rule])
     return counts, positions
 
 

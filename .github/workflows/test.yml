@@ -55,11 +55,10 @@ jobs:
 
       # 2026-11-23 接入 ruff 门禁：lint 违规 = 退出码非零 = CI 红。
       # 规则集见 pyproject.toml [tool.ruff]；存量债务豁免在 ignore 里逐条注明棘轮候选。
+      # 复杂度豁免预算由 Frontend lint 的 npm run lint 统一执行（同时扫 Python 与前端）。
       - name: Ruff lint
         shell: bash
-        run: |
-          python -m ruff check .
-          python scripts/check_complexity_budget.py
+        run: python -m ruff check .
 
       # 2026-12-02 补齐质量门禁（Ruff S 安全子集 / 循环依赖 / 新文件类型）：
       # 存量违规用 scripts/quality_gates_baseline.json 固化，只拦新增，不翻旧账。

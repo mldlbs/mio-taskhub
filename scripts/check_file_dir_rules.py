@@ -54,12 +54,14 @@ COMPONENT = re.compile(r'^[A-Z][A-Za-z0-9]*$')
 VERSION_STYLE = re.compile(r'^(?:new|final)\d*(?:[-_].*)?$|(?:^|[-_])(?:new|final)\d*$', re.I)
 FORBIDDEN = {'common', 'misc', 'temp'}
 CODE_SUFFIXES = {'.py', '.js', '.jsx', '.ts', '.tsx'}
-# 这些是跨层通用名：api（HTTP 客户端/路由）、approval_gap（路由层与核心引擎层）、
-# constants（域常量）、events（事件总线/REST）、extract（域提取器）、insights（引擎/REST）、
+# 这些是跨层通用名：api（HTTP 客户端/路由）、constants（域常量）、
+# events（事件总线/REST）、extract（域提取器）、insights（引擎/REST）、
 # mio_runtime（适配器/REST）、models（分域 ORM）、noise（已文档化的前后端口径镜像）、
 # seed（分域播种）。同名不等于重复职责，按层豁免；新出现的其他同名仍拦。
+# 另外，mio_taskhub/api/<stem>.py 与 mio_taskhub/<stem>.py 的路由层/核心层配对按规则豁免，
+# 无需逐个加入本集合。
 LAYERED_STEMS = {
-    'api', 'approval_gap', 'constants', 'events', 'extract', 'insights',
+    'api', 'constants', 'events', 'extract', 'insights',
     'mio_runtime', 'models', 'noise', 'seed',
 }
 
@@ -128,16 +130,22 @@ def _case_rules(paths: list[Path], found: dict[str, list[str]]) -> None:
             seen[key] = p.name
 
 
+def _layered_pair(rels: list[str]) -> bool:
+    """路由层 mio_taskhub/api/<stem>.py 与核心层 mio_taskhub/<stem>.py 的配对同名。"""
+    dirs = {Path(r).parent.as_posix() for r in rels}
+    return 'mio_taskhub/api' in dirs and 'mio_taskhub' in dirs
+
+
 def _duplicate_names(paths: list[Path], found: dict[str, list[str]]) -> None:
     by_stem: dict[str, list[str]] = defaultdict(list)
     for p in paths:
-        if (p.suffix in CODE_SUFFIXES and p.name not in ENTRYPOINTS
-                and p.stem not in LAYERED_STEMS):
+        if p.suffix in CODE_SUFFIXES and p.name not in ENTRYPOINTS:
             by_stem[p.stem].append(_rel(p))
-    for rels in by_stem.values():
-        if len(set(rels)) > 1:
-            found['FILE-006'].extend(rels)
-            found['DIR-003'].extend(rels)
+    for stem, rels in by_stem.items():
+        uniq = sorted(set(rels))
+        if len(uniq) > 1 and stem not in LAYERED_STEMS and not _layered_pair(uniq):
+            found['FILE-006'].extend(uniq)
+            found['DIR-003'].extend(uniq)
 
 
 def _imported_names(paths: list[Path]) -> set[str]:
@@ -180,6 +188,9 @@ def _top_dirs(found: dict[str, list[str]]) -> None:
         if not p.is_dir() or p.name in ALLOWED_TOP_DIRS:
             continue
         if p.name.startswith(('dist_', 'build_', '.pytest')):
+            continue
+        # DIR-008：空目录不自动判定；git 不跟踪空目录，本地残留属工作区产物
+        if not any(p.iterdir()):
             continue
         found['DIR-001'].append(p.name)
 
