@@ -96,7 +96,7 @@ def test_consumption_logged_as_remediation(monkeypatch):
     InsightsRemediator().consume([_insight(metric="taskhub_task_success_rate")])
     from mio_taskhub.observability.remediation import RemediationEngine
     logs = RemediationEngine().recent(limit=20)
-    assert any("insight_autotask" in (l.get("title") or "") for l in logs)
+    assert any("insight_autotask" in (rec.get("title") or "") for rec in logs)
 
 
 # ---------- 冷却期：切断 insight-auto 自我喂养（task b1667eae 复核结论） ----------

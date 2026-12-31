@@ -24,7 +24,8 @@ def test_event_payload_roundtrip():
     with Session(engine) as s:
         e = emit_event(s, type="heartbeat", entity="run", entity_id="r1",
                        run_id="r1", payload={"progress": 50})
-        s.add(e); s.commit()
+        s.add(e)
+        s.commit()
         got = s.get(Event, e.id)
         d = event_to_dict(got)
         assert d["payload"]["progress"] == 50
@@ -36,7 +37,8 @@ def test_seq_monotonic():
     with Session(engine) as s:
         a = emit_event(s, type="a", entity="task", entity_id="1")
         b = emit_event(s, type="b", entity="task", entity_id="2")
-        s.add_all([a, b]); s.commit()
+        s.add_all([a, b])
+        s.commit()
         assert b.id > a.id            # 在 session 块内断言，避免 DetachedInstanceError
 
 
@@ -52,7 +54,8 @@ def test_emit_event_no_commit():
 def test_event_to_dict_no_payload():
     with Session(engine) as s:
         e = emit_event(s, type="x", entity="idea", entity_id="i1")
-        s.add(e); s.commit()
+        s.add(e)
+        s.commit()
         d = event_to_dict(s.get(Event, e.id))
         assert d["payload"] is None
         assert d["seq"] == e.id
@@ -75,20 +78,23 @@ def test_broadcast_for_event_maps_entity_and_fallback():
 
     with Session(engine) as s:
         task_ev = emit_event(s, type="task_created", entity="task", entity_id="t1")
-        s.add(task_ev); s.commit()
+        s.add(task_ev)
+        s.commit()
         broadcast_for_event(task_ev)
         assert sent and sent[0]["type"] == "task_update"
         assert sent[0]["event"]["seq"] == task_ev.id
 
         sent.clear()
         idea_ev = emit_event(s, type="idea_created", entity="idea", entity_id="i1")
-        s.add(idea_ev); s.commit()
+        s.add(idea_ev)
+        s.commit()
         broadcast_for_event(idea_ev)
         assert sent and sent[0]["type"] == "idea_update"
 
         sent.clear()
         unknown_ev = emit_event(s, type="x", entity="agent", entity_id="a1")
-        s.add(unknown_ev); s.commit()
+        s.add(unknown_ev)
+        s.commit()
         broadcast_for_event(unknown_ev)
         assert sent and sent[0]["type"] == "event_update"
 

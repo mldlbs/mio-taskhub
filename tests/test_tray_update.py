@@ -76,7 +76,7 @@ def test_up_to_date_click_notifies_and_skips_download(monkeypatch):
     icon, logs = _click(monkeypatch, mod, svc)
     assert svc.calls == ["check"]
     assert any("已是最新" in m for m in icon.msgs)
-    assert any("tray: check ->" in l for l in logs)
+    assert any("tray: check ->" in line for line in logs)
 
 
 def test_check_failed_click_notifies_error(monkeypatch):
@@ -98,7 +98,7 @@ def test_failed_state_click_retries_instead_of_silent(monkeypatch):
     icon, logs = _click(monkeypatch, mod, svc)
     assert svc.calls == ["check", "download"]
     assert any("更新失败" in m and "download failed" in m for m in icon.msgs)
-    assert any("tray: download -> state=failed" in l for l in logs)
+    assert any("tray: download -> state=failed" in line for line in logs)
 
 
 def test_ready_click_applies_and_notifies_restart(monkeypatch):
@@ -107,7 +107,7 @@ def test_ready_click_applies_and_notifies_restart(monkeypatch):
     icon, logs = _click(monkeypatch, mod, svc)
     assert svc.calls == ["apply"]
     assert any("即将重启" in m for m in icon.msgs)
-    assert any("tray: apply -> state=done" in l for l in logs)
+    assert any("tray: apply -> state=done" in line for line in logs)
 
 
 def test_available_flow_check_download_apply(monkeypatch):
@@ -118,7 +118,7 @@ def test_available_flow_check_download_apply(monkeypatch):
                           "apply": {"state": "done"}})
     _icon, logs = _click(monkeypatch, mod, svc)
     assert svc.calls == ["check", "download", "apply"]
-    assert any("tray: update clicked" in l for l in logs)
+    assert any("tray: update clicked" in line for line in logs)
 
 
 def test_non_actionable_state_ignored_and_logged(monkeypatch):
@@ -127,7 +127,7 @@ def test_non_actionable_state_ignored_and_logged(monkeypatch):
     icon, logs = _click(monkeypatch, mod, svc)
     assert svc.calls == []
     assert icon.msgs == []
-    assert any("non-actionable" in l for l in logs)
+    assert any("non-actionable" in line for line in logs)
 
 
 @pytest.mark.parametrize("state,expect", [

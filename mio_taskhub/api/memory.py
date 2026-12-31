@@ -100,7 +100,7 @@ def query(
         return result
     except Exception as e:
         store.record_call("query", "error")
-        raise HTTPException(500, detail={"error": str(e)})
+        raise HTTPException(500, detail={"error": str(e)}) from e
 
 
 @router.post("/record")
@@ -117,7 +117,7 @@ def record(body: RecordRequest):
         return result
     except Exception as e:
         store.record_call("record", "error")
-        raise HTTPException(500, detail={"error": str(e)})
+        raise HTTPException(500, detail={"error": str(e)}) from e
 
 
 @router.post("/policy/check")
@@ -129,7 +129,7 @@ def policy_check(body: PolicyRequest):
         return result
     except Exception as e:
         store.record_call("policy_check", "error")
-        raise HTTPException(500, detail={"error": str(e)})
+        raise HTTPException(500, detail={"error": str(e)}) from e
 
 
 @router.post("/observer/ingest")
@@ -145,7 +145,7 @@ def observer_ingest(body: IngestRequest):
         return result
     except Exception as e:
         store.record_call("observer_ingest", "error")
-        raise HTTPException(500, detail={"error": str(e)})
+        raise HTTPException(500, detail={"error": str(e)}) from e
 
 
 @router.post("/experience/reuse")
@@ -162,7 +162,7 @@ def experience_reuse(body: ExperienceReuseRequest):
         return result
     except Exception as e:
         store.record_call("experience_reuse", "error")
-        raise HTTPException(500, detail={"error": str(e)})
+        raise HTTPException(500, detail={"error": str(e)}) from e
 
 
 @router.get("/observatory/data")

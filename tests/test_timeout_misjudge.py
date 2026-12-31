@@ -47,7 +47,9 @@ def _claim(agent, title, max_retries=1, timeout_min=600):
     with Session(engine) as s:
         t = Task(title=title, stage=TaskStage.READY,
                  max_retries=max_retries, timeout_min=timeout_min)
-        s.add(t); s.commit(); s.refresh(t)
+        s.add(t)
+        s.commit()
+        s.refresh(t)
         tid = t.id
     # 显式带 task_id 直领：共享测试 DB 中按相关度抢卡会抢到别的
     # 任务（其 required_reads 使迟到成功提交被 ReadEvidence 门控
@@ -69,7 +71,9 @@ def _timeout_kill(rid, tid, agent, hb_age_seconds=200):
         a.last_heartbeat = datetime.now(timezone.utc) - timedelta(seconds=600)
         run = s.get(Run, rid)
         run.last_heartbeat = datetime.now(timezone.utc) - timedelta(seconds=hb_age_seconds)
-        s.add(a); s.add(run); s.commit()
+        s.add(a)
+        s.add(run)
+        s.commit()
     background._on_timeout(rid, tid)
 
 

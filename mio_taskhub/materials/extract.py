@@ -128,8 +128,8 @@ def _atomic_units(text: str, max_chars: int = 240) -> list[str]:
     """把长段切成可逐字命中的原子单元；单句仍超限则丢弃该句。"""
     text = text or ""
     units: list[str] = []
-    for sent in split_sentences(text):
-        sent = _LEAD_MARK.sub("", sent.strip()).strip()
+    for raw_sent in split_sentences(text):
+        sent = _LEAD_MARK.sub("", raw_sent.strip()).strip()
         if not sent:
             continue
         if len(sent) <= max_chars and len(_TERM.findall(sent)) <= 2 \
@@ -137,8 +137,8 @@ def _atomic_units(text: str, max_chars: int = 240) -> list[str]:
             units.append(sent)
             continue
         if len(sent) > max_chars:
-            for part in re.split(r"[，,；;]", sent):
-                part = _LEAD_MARK.sub("", part.strip()).strip()
+            for raw_part in re.split(r"[，,；;]", sent):
+                part = _LEAD_MARK.sub("", raw_part.strip()).strip()
                 if 8 <= len(part) <= max_chars:
                     units.append(part)
     return units
@@ -305,8 +305,8 @@ def extract_doc_review(payload: dict[str, Any], source: Any = None) -> list[Draf
     out: list[Draft] = []
     cursor = 0
     for part in parts:
-        for unit in _atomic_units(part):
-            unit = unit.strip()
+        for raw_unit in _atomic_units(part):
+            unit = raw_unit.strip()
             if len(unit) < 10 or not _DECISION_CLAIM.search(unit):
                 continue
             idx = text.find(unit, cursor)

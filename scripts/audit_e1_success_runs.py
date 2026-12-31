@@ -99,18 +99,18 @@ def collect_git_evidence(workspace, task_id, t_start, t_end):
             "log", branch, "--oneline",
             f"--since={lo_narrow}", f"--until={hi_wide}"])
         if rc == 0:
-            info["task_commits"] += len([l for l in out.splitlines() if l.strip()])
+            info["task_commits"] += len([line for line in out.splitlines() if line.strip()])
     # message 含 task_id 的 commit（--all 宽窗）
     rc, out = git_run(workspace, [
         "log", "--all", "--oneline", f"--since={lo_narrow}", f"--until={hi_wide}",
         f"--grep={task_id}", "-i"])
     if rc == 0:
-        info["task_commits"] += len([l for l in out.splitlines() if l.strip()])
+        info["task_commits"] += len([line for line in out.splitlines() if line.strip()])
     # 窄窗任意 commit（归因模糊信号）
     rc, out = git_run(workspace, [
         "log", "--all", "--oneline", f"--since={lo_narrow}", f"--until={hi_narrow}"])
     if rc == 0:
-        info["narrow_commits"] = len([l for l in out.splitlines() if l.strip()])
+        info["narrow_commits"] = len([line for line in out.splitlines() if line.strip()])
     return info
 
 

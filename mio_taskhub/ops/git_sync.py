@@ -299,21 +299,26 @@ class GitSyncWorker:
 
 
 # 全局 Worker 实例
-_worker: GitSyncWorker | None = None
+class _WorkerState:
+    worker: GitSyncWorker | None = None
+
+
+_worker_state = _WorkerState()
 
 
 def start_git_sync_worker():
     """启动全局 Git Sync Worker"""
-    global _worker
-    if _worker and _worker._thread and _worker._thread.is_alive():
+    worker = _worker_state.worker
+    if worker and worker._thread and worker._thread.is_alive():
         return
-    _worker = GitSyncWorker()
-    _worker.start()
+    worker = GitSyncWorker()
+    worker.start()
+    _worker_state.worker = worker
 
 
 def stop_git_sync_worker():
     """停止全局 Git Sync Worker"""
-    global _worker
-    if _worker:
-        _worker.stop()
-        _worker = None
+    worker = _worker_state.worker
+    if worker:
+        worker.stop()
+        _worker_state.worker = None

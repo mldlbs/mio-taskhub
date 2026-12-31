@@ -16,7 +16,9 @@ from mio_taskhub.workflow.transitions import (
 def _mk(title="t1", state=TaskState.QUEUED, stage=TaskStage.READY):
     with Session(engine) as s:
         t = Task(id=title, title=title, state=state, stage=stage)
-        s.add(t); s.commit(); s.refresh(t)
+        s.add(t)
+        s.commit()
+        s.refresh(t)
         s.expunge(t)
     return t
 
@@ -139,7 +141,10 @@ class TestEventPersistence:
         _, e1 = apply_transition(t, State.CLAIMED, Stage.READY, ActorType.AGENT, "a1")
         _, e2 = apply_transition(t, State.CLAIMED, Stage.IMPLEMENTING, ActorType.AGENT, "a1")
         with Session(engine) as s:
-            s.add(t); s.add(e1); s.add(e2); s.commit()
+            s.add(t)
+            s.add(e1)
+            s.add(e2)
+            s.commit()
         with Session(engine) as s:
             evs = s.exec(select(TaskEvent).where(TaskEvent.task_id == "p1").order_by(TaskEvent.id)).all()
         assert len(evs) == 2

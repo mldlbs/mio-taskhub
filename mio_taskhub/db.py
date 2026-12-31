@@ -8,6 +8,7 @@ from sqlalchemy.pool import QueuePool
 from sqlmodel import Session, SQLModel, create_engine
 
 from mio_taskhub.env_paths import env_path
+from mio_taskhub.events import install_broadcast_hooks
 from mio_taskhub.observability.dep_metrics import DepMetrics
 
 # Allow overriding the DB path (e.g. tests use a throwaway DB so the
@@ -93,6 +94,4 @@ def check_connection() -> dict:
         return {"ok": False, "error": str(e)}
 
 # Install auto-broadcast hooks (broadcasts Event objects on successful commit)
-from mio_taskhub.events import install_broadcast_hooks
-
 install_broadcast_hooks(engine)

@@ -1,3 +1,4 @@
+# ruff: noqa: E402
 """analyze_reaper 三分分类与门槛的纯逻辑测试（不触生产 DB）。"""
 import json
 import os

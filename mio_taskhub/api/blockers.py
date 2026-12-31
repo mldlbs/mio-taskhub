@@ -456,8 +456,8 @@ def _blocks_items(blocks_txt: str, name_map: dict) -> list[dict]:
     action 是原句里跟在编号后面的词（定稿 / 取数 / 验证），说明这件事卡住了哪一步。
     """
     out: list[dict] = []
-    for tok in re.split(r"[/、,，]", str(blocks_txt or "")):
-        tok = tok.strip()
+    for raw_tok in re.split(r"[/、,，]", str(blocks_txt or "")):
+        tok = raw_tok.strip()
         if not tok:
             continue
         m = re.match(r"^([A-Z]{1,2}-?\d+(?:\.\d+)?[ab]?)\s*(.*)$", tok)

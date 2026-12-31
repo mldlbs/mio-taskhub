@@ -118,8 +118,8 @@ def _normalize_draft(raw: dict, fields: list) -> dict:  # noqa: C901
             draft[f] = str(raw.get(f) or "").strip()
         elif f == "tags":
             seen, tags = set(), []
-            for t in (raw.get("tags") or []):
-                t = str(t or "").strip()
+            for raw_t in (raw.get("tags") or []):
+                t = str(raw_t or "").strip()
                 if t and t not in seen:
                     seen.add(t)
                     tags.append(t)

@@ -138,13 +138,16 @@ HINT_QIDS: tuple[str, ...] = tuple(q for q, m in QIDS.items() if m['type'] == 'h
 _NON_FORCEABLE_QIDS = ('Q1.3', 'Q2.1', 'Q2.4', 'Q4.2', 'Q7.1', 'Q7.2', 'Q7.3')
 
 # 不占 29 条编号：自审自批的当前状态推进人（由接入层注入）
-_current_actor: str | None = None
+class _ActorState:
+    actor: str | None = None
+
+
+_actor_state = _ActorState()
 
 
 def set_gap_actor(actor: str | None) -> None:
     """注入当前状态推进人（登录态）。run_checks 前调用；不影响 29 条 QID。"""
-    global _current_actor
-    _current_actor = actor or None
+    _actor_state.actor = actor or None
 
 
 def _env_flag(name: str) -> bool:
@@ -881,7 +884,7 @@ def run_checks(db, t, kind: str, current_sha: str | None, docs: dict[str, str]) 
 
     # ── explicit 项：读载体三态 + 四项证据 + 自审自批策略 ─────────────────
     deny_self = (os.environ.get('MIO_GAP_SELF_REVIEW') or 'allow').strip().lower() == 'deny'
-    actor = _current_actor or gr.get('reviewer')
+    actor = _actor_state.actor or gr.get('reviewer')
     for qid in EXPLICIT_QIDS:
         st = stored.get(qid) if isinstance(stored, dict) else None
         st = st if isinstance(st, dict) else {}

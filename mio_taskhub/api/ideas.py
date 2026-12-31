@@ -180,19 +180,19 @@ def list_ideas(
         try:
             q = q.where(Idea.status == IdeaStatus(status))
         except ValueError:
-            raise HTTPException(400, f"invalid status: {status}")
+            raise HTTPException(400, f"invalid status: {status}") from None
     if project:
         q = q.where(Idea.project == project)
     if idea_type:
         try:
             q = q.where(Idea.idea_type == IdeaType(idea_type))
         except ValueError:
-            raise HTTPException(400, f"invalid idea_type: {idea_type}")
+            raise HTTPException(400, f"invalid idea_type: {idea_type}") from None
     if adr_status:
         try:
             q = q.where(Idea.adr_status == IdeaStatus(adr_status))
         except ValueError:
-            raise HTTPException(400, f"invalid adr_status: {adr_status}")
+            raise HTTPException(400, f"invalid adr_status: {adr_status}") from None
     rows = db.exec(q.order_by(Idea.updated_at.desc())).all()
     return {"count": len(rows), "ideas": [_idea_json(i) for i in rows]}
 
@@ -509,7 +509,7 @@ def set_idea_status(idea_id: str, body: dict, db: Session = Depends(get_session)
     try:
         dst = IdeaStatus(body.get("status", ""))
     except ValueError:
-        raise HTTPException(400, f"invalid status, expected one of {[e.value for e in IdeaStatus]}")
+        raise HTTPException(400, f"invalid status, expected one of {[e.value for e in IdeaStatus]}") from None
     if not IdeaStatus.can_advance(i.status, dst):
         raise HTTPException(422, f"cannot advance from {i.status.value} to {dst.value}")
     transition_idea_status(i, dst, db, actor="user", source="manual")

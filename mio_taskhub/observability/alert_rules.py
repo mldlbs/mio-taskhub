@@ -271,15 +271,18 @@ class CustomAlertEvaluator:
                 logger.warning("Custom alert fired: %s (val=%.4f)", rule.name, val)
 
 
-_evaluator: CustomAlertEvaluator | None = None
+class _EvaluatorState:
+    evaluator: CustomAlertEvaluator | None = None
+
+
+_evaluator_state = _EvaluatorState()
 
 
 def get_custom_evaluator() -> CustomAlertEvaluator | None:
-    return _evaluator
+    return _evaluator_state.evaluator
 
 
 def init_custom_evaluator() -> CustomAlertEvaluator:
-    global _evaluator
-    _evaluator = CustomAlertEvaluator()
+    _evaluator_state.evaluator = CustomAlertEvaluator()
     logger.info("CustomAlertEvaluator initialized")
-    return _evaluator
+    return _evaluator_state.evaluator

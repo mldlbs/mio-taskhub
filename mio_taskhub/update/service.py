@@ -274,7 +274,11 @@ class UpdateService:
 
 
 # ── 单例 ──
-_SERVICE = None
+class _ServiceState:
+    instance: UpdateService | None = None
+
+
+_SERVICE = _ServiceState()
 _SERVICE_LOCK = threading.Lock()
 
 
@@ -290,15 +294,13 @@ def _on_update_event(ev: dict) -> None:
 
 
 def get_service() -> UpdateService:
-    global _SERVICE
     with _SERVICE_LOCK:
-        if _SERVICE is None:
+        if _SERVICE.instance is None:
             from mio_taskhub.update.runner import default_apply_runner
-            _SERVICE = UpdateService(apply_runner=default_apply_runner,
-                                     on_event=_on_update_event)
-        return _SERVICE
+            _SERVICE.instance = UpdateService(apply_runner=default_apply_runner,
+                                              on_event=_on_update_event)
+        return _SERVICE.instance
 
 
 def reset_service_for_test(svc: UpdateService = None) -> None:
-    global _SERVICE
-    _SERVICE = svc
+    _SERVICE.instance = svc

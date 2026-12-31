@@ -37,7 +37,7 @@ def _parse_deadline(v):
         dt = datetime.fromisoformat(str(v).replace("Z", "+00:00"))
         return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
     except (ValueError, TypeError):
-        raise HTTPException(422, "deadline 必须是 ISO 8601 时间串（如 2026-11-14T12:00）")
+        raise HTTPException(422, "deadline 必须是 ISO 8601 时间串（如 2026-11-14T12:00）") from None
 
 
 def _validate_options(options) -> list:

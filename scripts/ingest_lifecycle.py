@@ -45,8 +45,8 @@ def iter_entries(root: Path):
         except OSError as e:
             yield path, None, f"read error: {e}"
             continue
-        for lineno, line in enumerate(text.splitlines(), 1):
-            line = line.strip()
+        for lineno, raw_line in enumerate(text.splitlines(), 1):
+            line = raw_line.strip()
             if not line:
                 continue
             try:

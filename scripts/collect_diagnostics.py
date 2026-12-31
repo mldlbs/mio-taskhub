@@ -1,3 +1,4 @@
+# ruff: noqa: E402
 """Collect a redacted diagnostics JSON for issue reports."""
 from __future__ import annotations
 

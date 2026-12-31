@@ -19,9 +19,6 @@ import logging
 import os
 import shutil
 import subprocess
-
-# Windows：隐藏子进程控制台窗口（.cmd/.bat 经 cmd.exe 宿主会开可见窗口）
-_CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 import threading
 import time
 from datetime import datetime, timezone
@@ -29,6 +26,9 @@ from pathlib import Path
 
 from mio_taskhub.atomic import atomic_write_text
 from mio_taskhub.scheduling.scheduler import Scheduler
+
+# Windows：隐藏子进程控制台窗口（.cmd/.bat 经 cmd.exe 宿主会开可见窗口）
+_CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 logger = logging.getLogger("mio_taskhub.mio_runtime")
 
@@ -73,8 +73,8 @@ def config_sanitized() -> dict:
     agents = cfg.get("agents") or {}
     safe_agents = {}
     if isinstance(agents, dict):
-        for name, v in agents.items():
-            v = v if isinstance(v, dict) else {}
+        for name, raw_v in agents.items():
+            v = raw_v if isinstance(raw_v, dict) else {}
             safe_agents[name] = {"installedAt": v.get("installedAt"),
                                  "configPath": v.get("configPath")}
     return {"version": cfg.get("version"), "home": cfg.get("home"),
@@ -120,8 +120,8 @@ def _tail_jsonl(name: str, limit: int = 20) -> list[dict]:
     except OSError:
         return []
     out = []
-    for line in raw.splitlines():
-        line = line.strip()
+    for raw_line in raw.splitlines():
+        line = raw_line.strip()
         if not line:
             continue
         try:
@@ -157,8 +157,8 @@ def _count_records(name: str) -> int:
     except OSError:
         return 0
     n = 0
-    for line in raw.splitlines():
-        line = line.strip()
+    for raw_line in raw.splitlines():
+        line = raw_line.strip()
         if not line:
             continue
         try:
@@ -819,7 +819,13 @@ CONTRACT_PROBES = (
 )
 
 _contract_lock = threading.Lock()
-_contract_last: dict | None = None
+
+
+class _ContractCache:
+    last: dict | None = None
+
+
+_contract_cache = _ContractCache()
 
 
 def contract_enabled() -> bool:
@@ -845,7 +851,6 @@ def contract_check(timeout: float = 120.0) -> dict:  # noqa: C901
     返回 {ok, available, checked_at, epoch, interval_s, probes:[{name, ok, missing, error}]}。
     runtime 缺失/CLI 缺失 → available:false（按设计属正常态，不产生告警）。
     """
-    global _contract_last
     interval = contract_interval_s()
     now_iso = datetime.now(timezone.utc).isoformat()
     probes_out: list[dict] = []
@@ -914,14 +919,15 @@ def contract_check(timeout: float = 120.0) -> dict:  # noqa: C901
                   "interval_s": interval, "probes": probes_out}
 
     with _contract_lock:
-        _contract_last = result
+        _contract_cache.last = result
     return result
 
 
 def contract_last() -> dict | None:
     """最近一次契约结果（缓存；None=尚未跑过）。"""
     with _contract_lock:
-        return dict(_contract_last) if _contract_last else None
+        last = _contract_cache.last
+        return dict(last) if last else None
 
 
 class ContractJob(Scheduler):

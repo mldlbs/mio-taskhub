@@ -80,8 +80,8 @@ def _node_processes() -> list[dict]:
         )
         if r.returncode == 0 and r.stdout:
             out = []
-            for line in r.stdout.splitlines():
-                line = line.strip()
+            for raw_line in r.stdout.splitlines():
+                line = raw_line.strip()
                 if not line or line.startswith("Node,") or line.lower().startswith("node,commandline"):
                     continue
                 # csv: Node,CommandLine,ProcessId

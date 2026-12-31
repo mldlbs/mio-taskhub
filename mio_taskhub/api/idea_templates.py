@@ -1,8 +1,6 @@
 import json
 import subprocess
 
-# Windows：隐藏子进程控制台窗口（观测台 insights / creativity generate 走 node 直调）
-_CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 from sqlmodel import select
@@ -11,6 +9,9 @@ from mio_taskhub import mio_runtime
 from mio_taskhub.db import get_session
 from mio_taskhub.ideas.idea_prompts import DEFAULT_TEMPLATES, get_template_by_id, get_templates_by_category
 from mio_taskhub.models import Idea
+
+# Windows：隐藏子进程控制台窗口（观测台 insights / creativity generate 走 node 直调）
+_CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 router = APIRouter(prefix="/ideas", tags=["ideas"])
 
@@ -120,14 +121,14 @@ def _generate_ideas(goal: str, context: str, timeout: float = 120.0,  # noqa: C9
                                   encoding="utf-8", errors="replace", timeout=timeout,
                                   creationflags=_CREATE_NO_WINDOW, check=False)
         except subprocess.TimeoutExpired:
-            raise HTTPException(504, f"creativity generate 超时（{int(timeout)}s）")
+            raise HTTPException(504, f"creativity generate 超时（{int(timeout)}s）") from None
         if proc.returncode != 0:
             tail = (proc.stderr or proc.stdout or "")[:400]
             raise HTTPException(502, f"creativity generate failed: {tail}")
         try:
             data = json.loads(proc.stdout or "{}")
         except Exception:
-            raise HTTPException(502, "creativity generate 输出非 JSON")
+            raise HTTPException(502, "creativity generate 输出非 JSON") from None
         ideas = data.get("ideas") if isinstance(data, dict) else None
         if not isinstance(ideas, list):
             raise HTTPException(502, "creativity generate 输出缺 ideas 字段")
@@ -184,7 +185,7 @@ def _generate_with_degrade(goal: str, context: str, timeout: float = 120.0,
                 if e2.status_code != 409:
                     raise
         raise HTTPException(409, f"creativity 未生成（已尝试 explore/{'/'.join(tried)}）：素材重复，"
-                                 f"建议等观测台产出新素材后重试")
+                                 f"建议等观测台产出新素材后重试") from e
 
 
 def _map_hypothesis(h: dict) -> dict:

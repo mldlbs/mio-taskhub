@@ -242,7 +242,7 @@ def create_task_from_template(tpl_id: str, body: dict, db: Session = Depends(get
     try:
         stage = TaskStage(stage_val)
     except ValueError:
-        raise HTTPException(400, f"invalid stage: {stage_val}")
+        raise HTTPException(400, f"invalid stage: {stage_val}") from None
     t = Task(
         id=str(uuid.uuid4())[:8],
         title=body.get("title", tpl.title),

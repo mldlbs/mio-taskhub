@@ -68,13 +68,13 @@ def search_ideas(request: IdeaSearchRequest, db: Session = Depends(get_session))
             statuses = [IdeaStatus(s) for s in request.status]
             q = q.where(Idea.status.in_(statuses))
         except ValueError:
-            raise HTTPException(400, "invalid status")
+            raise HTTPException(400, "invalid status") from None
 
     if request.idea_type:
         try:
             q = q.where(Idea.idea_type == IdeaType(request.idea_type))
         except ValueError:
-            raise HTTPException(400, "invalid idea_type")
+            raise HTTPException(400, "invalid idea_type") from None
 
     if request.project:
         q = q.where(Idea.project == request.project)
@@ -134,7 +134,7 @@ def _calculate_idea_score(idea: Idea, db: Session) -> dict[str, Any]:  # noqa: C
         impact += 1.0
     if idea.idea_type == "adr":
         impact += 0.5
-    if any(l in (idea.labels or []) for l in ["P0", "critical", "blocker"]):
+    if any(label in (idea.labels or []) for label in ["P0", "critical", "blocker"]):
         impact += 1.0
     factors["impact"] = min(impact, 5.0)
 
@@ -221,12 +221,12 @@ def get_all_scores(
         try:
             q = q.where(Idea.status == IdeaStatus(status))
         except ValueError:
-            raise HTTPException(400, "invalid status")
+            raise HTTPException(400, "invalid status") from None
     if idea_type:
         try:
             q = q.where(Idea.idea_type == IdeaType(idea_type))
         except ValueError:
-            raise HTTPException(400, "invalid idea_type")
+            raise HTTPException(400, "invalid idea_type") from None
 
     ideas = db.exec(q).all()
     scores = [_calculate_idea_score(i, db) for i in ideas]
@@ -278,7 +278,7 @@ def bulk_action(request: BulkActionRequest, db: Session = Depends(get_session)):
 
             elif request.action == "remove_labels":
                 labels = request.payload.get("labels", [])
-                idea.labels = [l for l in (idea.labels or []) if l not in labels]
+                idea.labels = [label for label in (idea.labels or []) if label not in labels]
 
             elif request.action == "set_project":
                 project = request.payload.get("project", "")
@@ -406,12 +406,12 @@ def export_ideas(
         try:
             q = q.where(Idea.status == IdeaStatus(status))
         except ValueError:
-            raise HTTPException(400, "invalid status")
+            raise HTTPException(400, "invalid status") from None
     if idea_type:
         try:
             q = q.where(Idea.idea_type == IdeaType(idea_type))
         except ValueError:
-            raise HTTPException(400, "invalid idea_type")
+            raise HTTPException(400, "invalid idea_type") from None
 
     ideas = db.exec(q.order_by(Idea.updated_at.desc())).all()
 

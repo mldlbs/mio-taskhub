@@ -1,3 +1,4 @@
+# ruff: noqa: E402
 """迁移审批服务：服务端复核目标库哈希与代码 commit，写入签名审批。
 
 只有处于 review 阶段的任务才能被批准；artifacts 由服务端生成并 HMAC 签名，

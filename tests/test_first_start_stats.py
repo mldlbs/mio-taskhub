@@ -1,3 +1,4 @@
+# ruff: noqa: E402
 """T1.4 first_start_stats（D1 决策门数据采集）单测。
 
 覆盖：

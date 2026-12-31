@@ -1,7 +1,10 @@
 # tests/test_assign.py
+import sqlite3
+import threading
 from datetime import datetime, timezone
 
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import OperationalError as SAOperationalError
 from sqlmodel import Session, select
 
 from mio_taskhub import background
@@ -188,11 +191,6 @@ def test_any_type_task_not_starved_by_typed_task():
         run = s.exec(select(Run).where(Run.task_id == g.id)).first()
         assert run is not None and run.agent_name == "starve1"
 
-
-import sqlite3
-import threading
-
-from sqlalchemy.exc import OperationalError as SAOperationalError
 
 
 def test_two_agents_race_one_task_single_run():

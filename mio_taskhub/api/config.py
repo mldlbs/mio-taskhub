@@ -41,7 +41,7 @@ def put_role_prompts(body: dict, db: Session = Depends(get_session)):
     try:
         prompts = rp.save_prompts(db, updates)
     except ValueError as e:
-        raise HTTPException(422, str(e))
+        raise HTTPException(422, str(e)) from e
     return {"prompts": prompts, "roles": list(prompts.keys()),
             "risk_vocab": risk_tag_vocab(db), "risk_vocab_source": _vocab_source(db)}
 
@@ -52,5 +52,5 @@ def put_risk_vocab(body: dict, db: Session = Depends(get_session)):
     try:
         cleaned = rp.save_risk_vocab(db, words)
     except ValueError as e:
-        raise HTTPException(422, str(e))
+        raise HTTPException(422, str(e)) from e
     return {"words": cleaned, "source": _vocab_source(db)}

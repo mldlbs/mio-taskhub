@@ -3,6 +3,14 @@ from pathlib import Path
 import pytest
 
 from mio_taskhub import version
+from mio_taskhub.update.manifest import (
+    ManifestError,
+    UpdateManifest,
+    is_newer,
+    is_valid_asset_url,
+    manifest_from_dict,
+    parse_version,
+)
 
 
 def test_version_is_nonempty_semver():
@@ -19,8 +27,6 @@ def test_install_dir_dev_points_to_repo_root():
 def test_is_frozen_false_in_tests():
     assert version.is_frozen() is False
 
-
-from mio_taskhub.update.manifest import is_newer, is_valid_asset_url, parse_version
 
 
 def test_parse_version_valid():
@@ -70,12 +76,6 @@ def test_is_valid_asset_url_rejects_http_and_foreign_hosts():
     assert is_valid_asset_url("") is False
     assert is_valid_asset_url(None) is False
 
-
-from mio_taskhub.update.manifest import (
-    ManifestError,
-    UpdateManifest,
-    manifest_from_dict,
-)
 
 GOOD = {
     "schema": 1,
@@ -156,7 +156,8 @@ def test_manifest_rejects_float_size():
 
 
 def test_manifest_rejects_missing_size():
-    a = dict(GOOD["assets"][0]); a.pop("size")
+    a = dict(GOOD["assets"][0])
+    a.pop("size")
     with pytest.raises(ManifestError):
         manifest_from_dict(dict(GOOD, assets=[a]))
 

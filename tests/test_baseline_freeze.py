@@ -1,3 +1,4 @@
+# ruff: noqa: E402
 """baseline_freeze 解析/组装/端到端的纯逻辑测试。"""
 import json
 import os

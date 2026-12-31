@@ -11,8 +11,14 @@ import time
 logger = logging.getLogger("mio_taskhub.observability.ws_push")
 
 _PUSH_INTERVAL = 5  # seconds
-_running = False
-_thread: threading.Thread | None = None
+
+
+class _PushState:
+    running = False
+    thread: threading.Thread | None = None
+
+
+_push_state = _PushState()
 
 
 def _collect_metrics_snapshot() -> dict:
@@ -48,8 +54,7 @@ def _collect_metrics_snapshot() -> dict:
 
 
 def _push_loop():
-    global _running
-    while _running:
+    while _push_state.running:
         try:
             from mio_taskhub.events import ws_manager
             if ws_manager.active:
@@ -69,16 +74,14 @@ def _push_loop():
 
 
 def start_ws_push():
-    global _running, _thread
-    if _running:
+    if _push_state.running:
         return
-    _running = True
-    _thread = threading.Thread(target=_push_loop, daemon=True, name="ws-metrics-push")
-    _thread.start()
+    _push_state.running = True
+    _push_state.thread = threading.Thread(target=_push_loop, daemon=True, name="ws-metrics-push")
+    _push_state.thread.start()
     logger.info("WS metrics push started (interval=%ds)", _PUSH_INTERVAL)
 
 
 def stop_ws_push():
-    global _running
-    _running = False
+    _push_state.running = False
     logger.info("WS metrics push stopped")

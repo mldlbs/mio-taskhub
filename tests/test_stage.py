@@ -12,7 +12,9 @@ client = TestClient(app)
 def _mk(title="t", stage="brainstorming"):
     with Session(engine) as s:
         t = Task(title=title, stage=TaskStage(stage))
-        s.add(t); s.commit(); s.refresh(t)
+        s.add(t)
+        s.commit()
+        s.refresh(t)
         return t.id
 
 def test_advance_to_design_requires_spec_path():
@@ -241,7 +243,9 @@ def _mk_failed(title="failed-task", stage="review"):
     from mio_taskhub.models import TaskState
     with Session(engine) as s:
         t = Task(title=title, stage=TaskStage(stage), state=TaskState.FAILED)
-        s.add(t); s.commit(); s.refresh(t)
+        s.add(t)
+        s.commit()
+        s.refresh(t)
         return t.id
 
 def test_advance_failed_review_to_done_is_allowed():

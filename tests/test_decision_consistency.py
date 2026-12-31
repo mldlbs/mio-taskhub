@@ -6,10 +6,13 @@ T 分母/下河路径），次日写 spec 时未回读，独立重排成另一�
 且 spec 缺 T 分母、requirement 缺填报 SLA。单文档质量门全绿漏掉了这个问题。
 """
 
+from fastapi.testclient import TestClient
+
 from mio_taskhub.doc_quality import (
     check_decision_consistency,
     decision_table,
 )
+from mio_taskhub.main import app
 
 
 def _doc(rows):
@@ -96,9 +99,6 @@ def test_non_decision_documents_are_skipped():
 
 
 # ── 门控接入（端到端）─────────────────────────────────────────────────────
-from fastapi.testclient import TestClient
-
-from mio_taskhub.main import app
 
 client = TestClient(app)
 

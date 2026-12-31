@@ -60,7 +60,7 @@ def put_config(body: dict):
     try:
         clean = save_config(body)
     except Exception as e:
-        raise HTTPException(422, f"invalid config: {e}")
+        raise HTTPException(422, f"invalid config: {e}") from e
     return clean
 
 
@@ -79,7 +79,7 @@ def spawn_now(body: dict | None = None):
         try:
             nr.validate_command(a.get("command") or "")
         except ValueError as e:
-            raise HTTPException(422, str(e))
+            raise HTTPException(422, str(e)) from e
         name = a.get("agent") or a.get("agent_type")
         results[name] = runner._spawn(a)
     return {"spawned": results}

@@ -16,7 +16,9 @@ MANIFEST = {
 
 
 class FakeSource:
-    def __init__(self, m): self.m = m; self.raised = None
+    def __init__(self, m):
+        self.m = m
+        self.raised = None
     def fetch_manifest(self):
         if self.raised:
             raise self.raised
@@ -83,12 +85,12 @@ def test_dismiss_persists(tmp_path):
 def test_get_service_constructs_without_install_dir(tmp_path, monkeypatch):
     """回归：构造参数 install_dir 不得遮蔽 version.install_dir()。"""
     from mio_taskhub.update import service as svc_mod
-    monkeypatch.setattr(svc_mod, "_SERVICE", None)
+    monkeypatch.setattr(svc_mod._SERVICE, "instance", None)
     monkeypatch.setenv("MIO_UPDATE_DISABLED", "1")
     s = svc_mod.get_service()
     assert s.install is not None
     assert str(s.install)  # 非空路径
-    monkeypatch.setattr(svc_mod, "_SERVICE", None)
+    monkeypatch.setattr(svc_mod._SERVICE, "instance", None)
 
 
 def test_apply_dev_mode_fails(tmp_path, monkeypatch):
@@ -164,11 +166,11 @@ def test_apply_runner_exception_marks_failed_not_stuck(tmp_path, monkeypatch):
 def test_get_service_has_apply_runner(monkeypatch):
     """回归：生产单例必须注入真实 apply_runner，否则 apply() 永远不可用。"""
     from mio_taskhub.update import service as svc_mod
-    monkeypatch.setattr(svc_mod, "_SERVICE", None)
+    monkeypatch.setattr(svc_mod._SERVICE, "instance", None)
     monkeypatch.setenv("MIO_UPDATE_DISABLED", "1")
     s = svc_mod.get_service()
     assert s._apply_runner is not None
-    monkeypatch.setattr(svc_mod, "_SERVICE", None)
+    monkeypatch.setattr(svc_mod._SERVICE, "instance", None)
 
 
 def test_check_ignores_other_channel(tmp_path, monkeypatch):

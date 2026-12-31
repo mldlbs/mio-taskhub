@@ -20,7 +20,9 @@ def add_subtask(task_id: str, body: dict, db: Session = Depends(get_session)):
                  title=body.get("title", ""), status=parse_enum(SubtaskStatus, body.get("status"), "pending"))
     emit_event(db, type="task_subtask_added", entity="task", entity_id=task_id,
                        payload={"subtask_id": st.id, "title": st.title})
-    db.add(st); db.commit(); db.refresh(st)
+    db.add(st)
+    db.commit()
+    db.refresh(st)
     return {"id": st.id, "task_id": st.task_id, "order": st.order,
             "title": st.title, "status": st.status.value}
 
@@ -30,12 +32,17 @@ def update_subtask(task_id: str, sid: str, body: dict, db: Session = Depends(get
     st = db.get(Subtask, sid)
     if not st or st.task_id != task_id:
         raise HTTPException(404, "subtask not found")
-    if "title" in body: st.title = body["title"]
-    if "order" in body: st.order = body["order"]
-    if "status" in body: st.status = parse_enum(SubtaskStatus, body["status"])
+    if "title" in body:
+        st.title = body["title"]
+    if "order" in body:
+        st.order = body["order"]
+    if "status" in body:
+        st.status = parse_enum(SubtaskStatus, body["status"])
     emit_event(db, type="task_subtask_updated", entity="task", entity_id=task_id,
                        payload={"subtask_id": st.id, "status": st.status.value})
-    db.add(st); db.commit(); db.refresh(st)
+    db.add(st)
+    db.commit()
+    db.refresh(st)
     return {"id": st.id, "task_id": st.task_id, "order": st.order,
             "title": st.title, "status": st.status.value}
 
@@ -61,7 +68,9 @@ def add_gitref(task_id: str, body: dict, db: Session = Depends(get_session)):
                value=body.get("value", ""), note=body.get("note", ""))
     emit_event(db, type="task_gitref_added", entity="task", entity_id=task_id,
                        payload={"gitref_id": g.id, "ref_type": g.ref_type.value})
-    db.add(g); db.commit(); db.refresh(g)
+    db.add(g)
+    db.commit()
+    db.refresh(g)
     return {"id": g.id, "task_id": g.task_id, "ref_type": g.ref_type.value,
             "value": g.value, "note": g.note}
 
@@ -75,6 +84,8 @@ def add_history(task_id: str, body: dict, db: Session = Depends(get_session)):
                      payload=_json.dumps(body.get("payload")) if body.get("payload") is not None else None)
     emit_event(db, type="task_history_added", entity="task", entity_id=task_id,
                        payload={"type": h.type})
-    db.add(h); db.commit(); db.refresh(h)
+    db.add(h)
+    db.commit()
+    db.refresh(h)
     return {"id": h.id, "task_id": h.task_id, "type": h.type,
             "payload": h.payload, "at": h.at.isoformat()}

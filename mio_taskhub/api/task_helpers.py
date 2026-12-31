@@ -14,7 +14,7 @@ def parse_dt(value, name: str):
     try:
         dt = datetime.fromisoformat(value)
     except ValueError:
-        raise HTTPException(400, f"invalid {name}: {value}")
+        raise HTTPException(400, f"invalid {name}: {value}") from None
     return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
 
 
@@ -24,7 +24,7 @@ def parse_enum(enum_cls, value, default=None):
     try:
         return enum_cls(value)
     except ValueError:
-        raise HTTPException(400, f"invalid value: {value}, expected one of {[e.value for e in enum_cls]}")
+        raise HTTPException(400, f"invalid value: {value}, expected one of {[e.value for e in enum_cls]}") from None
 
 
 def _graph_with(task, db) -> dict:

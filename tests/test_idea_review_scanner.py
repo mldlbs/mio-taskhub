@@ -13,7 +13,9 @@ def _seed_idea(**kw):
         i = Idea(title=title)
         if created_at is not None:
             i.created_at = created_at
-        s.add(i); s.commit(); s.refresh(i)
+        s.add(i)
+        s.commit()
+        s.refresh(i)
         return i.id
 
 
@@ -61,13 +63,15 @@ def test_due_after_interval(monkeypatch):
     with Session(engine) as s:
         i = s.get(Idea, iid)
         i.last_reviewed_at = datetime.now(timezone.utc) - timedelta(minutes=1)
-        s.add(i); s.commit()
+        s.add(i)
+        s.commit()
     assert idea_review._due_idea_ids() == []
     # 距上次已超间隔 → due
     with Session(engine) as s:
         i = s.get(Idea, iid)
         i.last_reviewed_at = datetime.now(timezone.utc) - timedelta(days=2)
-        s.add(i); s.commit()
+        s.add(i)
+        s.commit()
     assert idea_review._due_idea_ids() == [iid]
 
 
@@ -86,7 +90,8 @@ def test_due_skips_recently_attempted_after_failure(monkeypatch):
         t = Task(title="评审", task_kind=TaskKind.REVIEW, idea_id=iid,
                  target_agent_type="idea-reviewer", state=TaskState.FAILED,
                  stage=TaskStage.IMPLEMENTING, created_at=datetime.now(timezone.utc))
-        s.add(t); s.commit()
+        s.add(t)
+        s.commit()
     assert idea_review._due_idea_ids() == []   # 退避窗口内不重建
 
 
@@ -103,5 +108,6 @@ def test_due_allows_after_backoff_elapsed(monkeypatch):
                  target_agent_type="idea-reviewer", state=TaskState.FAILED,
                  stage=TaskStage.IMPLEMENTING,
                  created_at=datetime.now(timezone.utc) - timedelta(minutes=120))
-        s.add(t); s.commit()
+        s.add(t)
+        s.commit()
     assert idea_review._due_idea_ids() == [iid]

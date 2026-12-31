@@ -1,5 +1,7 @@
+import json
 import os
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -7,7 +9,12 @@ from mio_taskhub.installer.paths import APP_EXE_NAME
 from mio_taskhub.update.apply import (
     _rename_retry,
     execute_replace,
+    read_runtime,
+    recover_residual,
+    run_apply_update,
     verify_staging,
+    wait_healthy,
+    wait_pid_exit,
 )
 
 
@@ -153,15 +160,6 @@ def test_rename_retry_eventually_succeeds(tmp_path):
 
 # ---- Task 7: 进程等待 + 健康确认 + 残留恢复 ----
 
-import json
-
-from mio_taskhub.update.apply import (
-    read_runtime,
-    recover_residual,
-    wait_healthy,
-    wait_pid_exit,
-)
-
 
 def test_read_runtime_missing(tmp_path):
     assert read_runtime(tmp_path / "nope.json") == {}
@@ -279,10 +277,6 @@ def test_recover_residual_cleans_staging(tmp_path):
 
 
 # ---- Task 8: apply-update 进程入口 ----
-
-from pathlib import Path
-
-from mio_taskhub.update.apply import run_apply_update
 
 
 def test_run_apply_update_bad_args_returns_2():

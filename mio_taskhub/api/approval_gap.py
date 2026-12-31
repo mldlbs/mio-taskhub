@@ -137,7 +137,7 @@ def _validate_confirm_item(raw, actor: str, at: str, sha: str | None) -> tuple[s
             raise HTTPException(422, detail={
                 'code': 'GAP_OBJECTION_INCOMPLETE',
                 'message': 'objection.due 必须是 ISO8601 date（YYYY-MM-DD）',
-            })
+            }) from None
         decision_ref = obj.get('decision_ref')
         if not decision_ref and not str(evidence or '').strip():
             raise HTTPException(422, detail={
@@ -299,7 +299,7 @@ def gap_snapshot(task_id: str, kind: str, request: Request, history: bool = Quer
             db.commit()
             raise HTTPException(500, detail={
                 'code': 'GAP_SNAPSHOT_UNAVAILABLE', 'message': '快照表不可用',
-                'reason': str(e)[:200]})
+                'reason': str(e)[:200]}) from e
         out = []
         for r in rows:
             row = {k: getattr(r, k, None) for k in (

@@ -405,7 +405,9 @@ class TestFR5FR6:
             t = Task(title='cluster测试', workspace=str(tmp_path),
                      doc_paths={'spec': 'spec.md', 'api': 'api.md'},
                      doc_statuses={'spec': {'state': 'approved'}, 'api': {'state': 'approved'}})
-            s.add(t); s.commit(); tid = t.id
+            s.add(t)
+            s.commit()
+            tid = t.id
         client.post('/api/v1/reviews/extract', json={'task_id': tid, 'kinds': ['spec', 'api']})
         with Session(engine) as s:
             pts = s.query(ReviewPoint).filter_by(task_id=tid).all()
@@ -427,7 +429,9 @@ class TestFR5FR6:
             t = Task(title='seq测试', workspace=str(tmp_path),
                      doc_paths={'spec': 'spec.md', 'api': 'api.md'},
                      doc_statuses={'spec': {'state': 'approved'}, 'api': {'state': 'approved'}})
-            s.add(t); s.commit(); tid = t.id
+            s.add(t)
+            s.commit()
+            tid = t.id
         r = client.post('/api/v1/reviews/extract', json={'task_id': tid, 'kinds': ['spec', 'api']})
         assert r.status_code == 200, r.text
         with Session(engine) as s:
@@ -470,7 +474,7 @@ class TestFR3LLMEndpoint:
                  'risk_level': 'high', 'suggested_action': 'clarify'},
             ]}
 
-        monkeypatch.setattr(rm, '_LLM_ENHANCER', fake_enhancer)
+        monkeypatch.setattr(rm._LLM_ENHANCER, 'fn', fake_enhancer)
         r = client.post('/api/v1/reviews/extract',
                         json={'task_id': tid, 'kinds': ['spec'], 'include_llm': True})
         assert r.status_code == 200, r.text
@@ -488,7 +492,7 @@ class TestFR3LLMEndpoint:
     def test_include_llm_default_no_enhancer_degrades(self, tmp_path, monkeypatch):
         from mio_taskhub.api import review_meetings as rm
         tid = _mk_task(tmp_path, None)
-        monkeypatch.setattr(rm, '_LLM_ENHANCER', None)
+        monkeypatch.setattr(rm._LLM_ENHANCER, 'fn', None)
         r = client.post('/api/v1/reviews/extract',
                         json={'task_id': tid, 'kinds': ['spec'], 'include_llm': True})
         assert r.status_code == 200
@@ -511,7 +515,9 @@ class TestFR11DecisionWriteback:
         from mio_taskhub.models import Decision
         with Session(engine) as s:
             d = Decision(question='测试决策', status='open', task_id=tid, source=pid)
-            s.add(d); s.commit(); did = d.id
+            s.add(d)
+            s.commit()
+            did = d.id
         r = client.post(f'/api/v1/decisions/{did}/resolve',
                         json={'choice': '接入认证', 'rationale': '安全优先', 'decider': 'user'})
         assert r.status_code == 200, r.text

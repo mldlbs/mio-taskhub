@@ -1,3 +1,4 @@
+# ruff: noqa: E402
 """素材库不变量审计（I1~I18 的核心子集）。用法：python scripts/materials_audit.py"""
 from __future__ import annotations
 

@@ -39,7 +39,7 @@ def _create_tasks_from_items(db, items, idea_id):
         try:
             stage = TaskStage(stage_val)
         except ValueError:
-            raise HTTPException(400, f"invalid stage: {stage_val}")
+            raise HTTPException(400, f"invalid stage: {stage_val}") from None
         if stage in (TaskStage.DONE, TaskStage.CANCELLED):
             raise HTTPException(400, detail={
                 "code": "gate.invalid_initial_stage",
@@ -191,8 +191,8 @@ def _extract_conclusion_tasks(conclusions):
     """从讨论结论中提取补充任务。"""
     tasks = []
     for c in conclusions:
-        for seg in re.split(r'[。；;]\s*', c):
-            seg = seg.strip()
+        for raw_seg in re.split(r'[。；;]\s*', c):
+            seg = raw_seg.strip()
             if len(seg) > 8:
                 tasks.append(seg)
     return tasks

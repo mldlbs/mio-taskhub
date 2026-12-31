@@ -67,8 +67,8 @@ def _build_fr_map(requirement_text: str) -> dict:
         if m:
             current_fr = f"FR-{int(m.group(1)):02d}"
         if current_fr:
-            for tok in _PATH_TOKEN.findall(line):
-                tok = tok.strip("\"'`()[]，。；：:")
+            for raw_tok in _PATH_TOKEN.findall(line):
+                tok = raw_tok.strip("\"'`()[]，。；：:")
                 if 3 < len(tok) <= _MAX_TOKEN_LEN and ("/" in tok or "." in tok):
                     mapping[tok.replace("\\", "/")] = current_fr
     return mapping

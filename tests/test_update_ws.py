@@ -22,11 +22,11 @@ def test_broadcast_json_never_raises(monkeypatch):
 
 def test_get_service_wires_on_event(monkeypatch):
     from mio_taskhub.update import service as svc_mod
-    monkeypatch.setattr(svc_mod, "_SERVICE", None)
+    monkeypatch.setattr(svc_mod._SERVICE, "instance", None)
     monkeypatch.setenv("MIO_UPDATE_DISABLED", "1")
     s = svc_mod.get_service()
     assert s._on_event is not None
-    monkeypatch.setattr(svc_mod, "_SERVICE", None)
+    monkeypatch.setattr(svc_mod._SERVICE, "instance", None)
 
 
 def test_update_event_bridge_publishes(monkeypatch):

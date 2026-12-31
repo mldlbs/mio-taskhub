@@ -26,7 +26,7 @@ def _parse_action_type(value: str) -> ScheduledJobActionType:
     try:
         return ScheduledJobActionType(value)
     except ValueError:
-        raise HTTPException(400, f"invalid action_type: {value}, expected one of {[e.value for e in ScheduledJobActionType]}")
+        raise HTTPException(400, f"invalid action_type: {value}, expected one of {[e.value for e in ScheduledJobActionType]}") from None
 
 
 def _job_to_dict(job: ScheduledJob) -> dict:

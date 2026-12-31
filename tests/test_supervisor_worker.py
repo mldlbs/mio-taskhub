@@ -2,6 +2,7 @@
 
 spec 测试计划 7 用例：源码文本 + importlib 加载断言，不启动真进程。
 """
+import functools
 import importlib.util
 import inspect
 import re
@@ -13,9 +14,6 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 RUN_PY = ROOT / "packaging" / "run.py"
 RUN_HUB = ROOT / "packaging" / "run_hub.py"
-
-_MOD = None
-
 
 @pytest.fixture(autouse=True)
 def _no_runtime_log(monkeypatch):
@@ -31,15 +29,13 @@ def _src() -> str:
     return RUN_HUB.read_text(encoding="utf-8")
 
 
+@functools.lru_cache(maxsize=1)
 def _load_run_hub():
     """加载 run_hub 模块（顶层无业务 import，加载即安全，NFR-4 的间接守卫）。"""
-    global _MOD
-    if _MOD is None:
-        spec = importlib.util.spec_from_file_location("run_hub_under_test", RUN_HUB)
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        _MOD = mod
-    return _MOD
+    spec = importlib.util.spec_from_file_location("run_hub_under_test", RUN_HUB)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
 
 
 def test_dispatch_passes_worker_flag():

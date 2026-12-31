@@ -298,15 +298,18 @@ class AlertManager:
             return [a.to_dict() for a in self._alerts.values() if a.active]
 
 
-_alert_manager: AlertManager | None = None
+class _AlertManagerState:
+    manager: AlertManager | None = None
+
+
+_alert_manager_state = _AlertManagerState()
 
 
 def get_alert_manager() -> AlertManager | None:
-    return _alert_manager
+    return _alert_manager_state.manager
 
 
 def init_alert_manager() -> AlertManager:
-    global _alert_manager
-    _alert_manager = AlertManager()
-    logger.info("AlertManager initialized (eval interval: %ds)", _alert_manager._eval_interval)
-    return _alert_manager
+    _alert_manager_state.manager = AlertManager()
+    logger.info("AlertManager initialized (eval interval: %ds)", _alert_manager_state.manager._eval_interval)
+    return _alert_manager_state.manager

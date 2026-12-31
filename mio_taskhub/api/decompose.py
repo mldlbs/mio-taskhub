@@ -121,5 +121,5 @@ def apply_decomposition_route(task_id: str, body: dict,
     try:
         applied = apply_decomposition(db, parent, body, result, token)
     except DecomposeError as exc:
-        raise HTTPException(exc.status, detail=exc.detail())
+        raise HTTPException(exc.status, detail=exc.detail()) from exc
     return applied

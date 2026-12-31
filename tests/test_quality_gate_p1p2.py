@@ -6,6 +6,8 @@
 接口明细标题/清单比对（D16）、断链（D17）。
 """
 
+from fastapi.testclient import TestClient
+
 from mio_taskhub.doc_quality import (
     QUALITY_SPEC,
     check_content,
@@ -13,6 +15,7 @@ from mio_taskhub.doc_quality import (
     decision_table,
     min_score_for,
 )
+from mio_taskhub.main import app
 
 INFO = """## 文档信息
 | 项 | 值 |
@@ -293,9 +296,6 @@ camelCase。
 
 
 # ── 门控留痕（D07 / D11 / D19）─────────────────────────────────────────
-from fastapi.testclient import TestClient
-
-from mio_taskhub.main import app
 
 client = TestClient(app)
 EMPTY_SPEC = "# Spec\n## 文档信息\n占位 <!-- 未写 -->\n"

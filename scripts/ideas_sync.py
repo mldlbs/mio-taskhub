@@ -58,8 +58,8 @@ def load_source(path: Path):
     dup = 0
     if not path.exists():
         return ideas, bad, dup
-    for line in path.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
+    for raw_line in path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
         if not line:
             continue
         try:

@@ -62,8 +62,8 @@ def _known_workspace_roots(db) -> list:
     try:
         rows = db.exec(select(Task.workspace).where(Task.workspace.is_not(None))).all()
         seen = set()
-        for w in rows:
-            w = (w or "").strip()
+        for raw_w in rows:
+            w = (raw_w or "").strip()
             if not w or w in seen:
                 continue
             seen.add(w)
@@ -319,8 +319,8 @@ def list_task_documents(task_id: str, db: Session = Depends(get_session)):
 
     # 交付物与相关文件也纳入清单（此前游离在文档体系外）
     for source, paths in (('deliverable', t.deliverables), ('file', t.files)):
-        for rel in (paths or []):
-            rel = (rel or '').strip()
+        for raw_rel in (paths or []):
+            rel = (raw_rel or '').strip()
             if not rel or rel in seen:
                 continue
             seen.add(rel)
@@ -494,7 +494,7 @@ def write_task_doc(task_id: str, body: dict, kind: str = Query(...),  # noqa: C9
         try:
             before_text = target.read_text(encoding='utf-8', errors='replace')
         except OSError as e:
-            raise HTTPException(500, f'read failed: {e}')
+            raise HTTPException(500, f'read failed: {e}') from e
 
     final = content
     if mode == 'append' and existed:
@@ -512,7 +512,7 @@ def write_task_doc(task_id: str, body: dict, kind: str = Query(...),  # noqa: C9
         target.parent.mkdir(parents=True, exist_ok=True)
         atomic_write_text(target, final)
     except OSError as e:
-        raise HTTPException(500, f'write failed: {e}')
+        raise HTTPException(500, f'write failed: {e}') from e
 
     # P0#1：已批准/已流转文档改写后状态自动回退，避免「内容变了仍是 approved」。
     state_reset = _reset_status_on_rewrite(t, kind, before_text, final, rel_norm)
@@ -578,7 +578,7 @@ def _scaffold_one_kind(t: Task, kind: str, base, overwrite: bool):
         target.parent.mkdir(parents=True, exist_ok=True)
         atomic_write_text(target, content)
     except OSError as e:
-        raise HTTPException(500, f'write failed ({kind}): {e}')
+        raise HTTPException(500, f'write failed ({kind}): {e}') from e
     reset = _reset_status_on_rewrite(t, kind, before_text, content, rel_norm)
     t.doc_paths = merge_doc_paths(t.doc_paths, {kind: rel_norm})
     sync_legacy_fields(t, kind, doc_path_of(t, kind))

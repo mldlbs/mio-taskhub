@@ -270,7 +270,7 @@ def mio_experience_confirm(record_id: str, body: ConfirmBody = None):
                                   note=body.note or "")
     except ConfirmError as exc:
         raise HTTPException(exc.status_code,
-                            detail={"code": exc.code, "message": exc.message})
+                            detail={"code": exc.code, "message": exc.message}) from exc
 
 
 @router.get("/route-decisions/{run_id}")

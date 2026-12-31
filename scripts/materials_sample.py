@@ -96,8 +96,8 @@ def build_sample(db: Path, n: int, seed: int) -> tuple[list[dict], dict]:
             q_cells[f"{r['kind']}|{r['origin']}"].append(r)
         q_quotas = allocate({k: len(v) for k, v in q_cells.items()}, n)
         q_selected = []
-        for cell, items in q_cells.items():
-            items = sorted(items, key=lambda x: x["id"])
+        for cell, raw_items in q_cells.items():
+            items = sorted(raw_items, key=lambda x: x["id"])
             q_selected.extend(rng.sample(items, min(q_quotas.get(cell, 0), len(items))))
 
     remaining = max(0, n - len(q_selected))

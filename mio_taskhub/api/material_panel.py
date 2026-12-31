@@ -103,8 +103,8 @@ def _read_jsonl_tail(p: Path, limit: int) -> list[dict]:
     except OSError:
         return []
     out = []
-    for line in raw.splitlines():
-        line = line.strip()
+    for raw_line in raw.splitlines():
+        line = raw_line.strip()
         if not line:
             continue
         try:

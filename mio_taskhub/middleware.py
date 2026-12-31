@@ -17,8 +17,12 @@ logger = logging.getLogger("mio_taskhub.middleware")
 _request_count: dict[str, int] = {}
 _error_count: dict[str, int] = {}
 _total_duration_ms: dict[str, float] = {}
-_request_count_total = 0
-_active_requests = 0
+class _HttpMetricsState:
+    request_count_total = 0
+    active_requests = 0
+
+
+_metrics_state = _HttpMetricsState()
 
 
 def get_http_metrics():
@@ -26,8 +30,8 @@ def get_http_metrics():
         "request_count": _request_count,
         "error_count": _error_count,
         "total_duration_ms": _total_duration_ms,
-        "request_count_total": _request_count_total,
-        "active_requests": _active_requests,
+        "request_count_total": _metrics_state.request_count_total,
+        "active_requests": _metrics_state.active_requests,
     }
 
 
@@ -35,9 +39,8 @@ def reset_http_metrics():
     _request_count.clear()
     _error_count.clear()
     _total_duration_ms.clear()
-    global _request_count_total, _active_requests
-    _request_count_total = 0
-    _active_requests = 0
+    _metrics_state.request_count_total = 0
+    _metrics_state.active_requests = 0
 
 
 class RequestIDMiddleware(BaseHTTPMiddleware):
@@ -45,9 +48,8 @@ class RequestIDMiddleware(BaseHTTPMiddleware):
         rid = request.headers.get("X-Request-ID") or str(uuid.uuid4())
         token = request_id_var.set(rid)
         request.state.request_id = rid
-        global _active_requests, _request_count_total
-        _active_requests += 1
-        _request_count_total += 1
+        _metrics_state.active_requests += 1
+        _metrics_state.request_count_total += 1
         start = time.monotonic()
         try:
             response = await call_next(request)
@@ -78,7 +80,7 @@ class RequestIDMiddleware(BaseHTTPMiddleware):
             logger.exception("request_exception: %s", e, extra={"request_id": rid, "path": request.url.path, "duration_ms": round(elapsed_ms, 1)})
             raise
         finally:
-            _active_requests -= 1
+            _metrics_state.active_requests -= 1
             request_id_var.reset(token)
 
 

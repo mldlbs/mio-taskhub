@@ -54,7 +54,7 @@ def get_saved_night_plan():
     try:
         return json.loads(PLAN_LATEST.read_text(encoding="utf-8"))
     except Exception:
-        raise HTTPException(500, "corrupted saved plan")
+        raise HTTPException(500, "corrupted saved plan") from None
 
 @router.get("/night")
 def night_plan(start: str = Query("22:00"), end: str = Query("07:00"),

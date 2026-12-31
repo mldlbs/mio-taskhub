@@ -70,7 +70,7 @@ def infer_tier(task: Task) -> tuple[str, str]:
     if current in ("standard", "high"):
         return current, reason
     files = [str(f).lower().replace("\\", "/") for f in (getattr(task, "files", None) or [])]
-    labels = {str(l).lower() for l in (getattr(task, "labels", None) or [])}
+    labels = {str(label).lower() for label in (getattr(task, "labels", None) or [])}
     if (str(getattr(task, "risk_level", "") or "").lower() == "high"
             or labels & HIGH_LABELS
             or any(f.startswith(p) for f in files for p in HIGH_PATHS)):

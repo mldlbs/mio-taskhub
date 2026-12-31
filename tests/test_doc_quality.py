@@ -462,8 +462,8 @@ def _api_without_recommended():
     from mio_taskhub.doc_quality import QUALITY_SPEC
     trimmed = GOOD_API
     for sec in QUALITY_SPEC['api']['recommended']:
-        start = next((l for l in trimmed.splitlines()
-                      if l.startswith('## ') and sec in l), None)
+        start = next((line for line in trimmed.splitlines()
+                      if line.startswith('## ') and sec in line), None)
         if not start:
             continue
         i = trimmed.index(start)
@@ -501,8 +501,8 @@ def test_api_recommended_sections_warn_at_content_level():
     for sec in ('版本策略', '通用请求头', '分页', '时间 / 数值 / 空值约定',
                 '枚举全集', '限流与配额', '超时与并发', '文件上传与下载',
                 '安全与脱敏', '兼容性与废弃策略', '附录'):
-        start = next((l for l in trimmed.splitlines()
-                      if l.startswith('## ') and sec in l), None)
+        start = next((line for line in trimmed.splitlines()
+                      if line.startswith('## ') and sec in line), None)
         assert start, sec
         # 切掉该节到下一个 H2
         i = trimmed.index(start)

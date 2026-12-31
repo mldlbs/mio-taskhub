@@ -140,7 +140,7 @@ def create_task(body: dict, request: Request, db: Session = Depends(get_session)
     try:
         stage = TaskStage(stage_val)
     except ValueError:
-        raise HTTPException(400, f"invalid stage: {stage_val}")
+        raise HTTPException(400, f"invalid stage: {stage_val}") from None
     if stage in (TaskStage.DONE, TaskStage.CANCELLED):
         raise HTTPException(400, detail={
             "code": "gate.invalid_initial_stage",
@@ -169,7 +169,7 @@ def create_task(body: dict, request: Request, db: Session = Depends(get_session)
         except ValueError as exc:
             code = str(exc)
             status = 404 if code == "parent_not_found" else 409 if code == "parent_terminal" else 422
-            raise HTTPException(status, f"invalid parent: {code}")
+            raise HTTPException(status, f"invalid parent: {code}") from exc
         active = db.exec(
             select(Run).where(
                 Run.task_id == parent_id,
@@ -327,7 +327,7 @@ def list_tasks(state: str | None = None, agent_type: str | None = None, stage: s
             raise HTTPException(400, detail={
                 "code": "task.invalid_stage",
                 "message": f"invalid stage: {stage}",
-            })
+            }) from None
         q = q.where(Task.stage == _stage)
     if agent_type:
         q = q.where((Task.target_agent_type == agent_type) | (Task.target_agent_type.is_(None)))
@@ -602,7 +602,9 @@ def add_discussion(task_id: str, body: dict, db: Session = Depends(get_session))
     d = Discussion(task_id=task_id, topic=body.get("topic", ""), agent=body.get("agent", ""),
                    status=status, summary=body.get("summary", ""), conclusions=conclusions,
                    stage=stage, ended_at=_now() if status == "closed" else None)
-    db.add(d); db.commit(); db.refresh(d)
+    db.add(d)
+    db.commit()
+    db.refresh(d)
     for m in body.get("messages", []):
         db.add(DiscussionMessage(discussion_id=d.id, author=m.get("author", ""),
                                  role=m.get("role", "user"), content=m.get("content", "")))

@@ -25,12 +25,16 @@ def _mk(run_state, progress):
             db.add(Agent(name="sb-agent", agent_type="cli", status=AgentStatus.OFFLINE))
         task = Task(id=str(uuid.uuid4())[:8], title="sb task", state=TaskState.RUNNING,
                     stage=TaskStage.IMPLEMENTING, attempt=1, max_retries=3)
-        db.add(task); db.commit(); db.refresh(task)
+        db.add(task)
+        db.commit()
+        db.refresh(task)
         run = Run(id=str(uuid.uuid4())[:8], task_id=task.id, agent_name="sb-agent",
                   state=run_state, attempt=1, progress=progress,
                   started_at=datetime.now(timezone.utc) - timedelta(seconds=400),
                   last_heartbeat=datetime.now(timezone.utc) - timedelta(seconds=400))
-        db.add(run); db.commit(); db.refresh(run)
+        db.add(run)
+        db.commit()
+        db.refresh(run)
         return task.id, run.id
 
 

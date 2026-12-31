@@ -150,7 +150,8 @@ def test_legacy_string_depends_readable():
     with Session(engine) as s:
         t = Task(title="legacy")
         t.depends_on = ["x"]
-        s.add(t); s.commit()
+        s.add(t)
+        s.commit()
         tid = t.id
     d = client.get(f"/api/v1/tasks/{tid}").json()
     assert d["depends_on"] == ["x"]

@@ -3,20 +3,26 @@ import logging
 import os
 import secrets
 import sys
+import threading
 import time
+from collections import deque
 from contextlib import asynccontextmanager, suppress
+from pathlib import Path
 
 import uvicorn
 from fastapi import Depends, FastAPI, Response, WebSocket
-from fastapi.responses import JSONResponse
+from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from mio_taskhub.api import (
     adr,
     agents,
     approval_gap,
+    blockers,
     board,
     cockpit,
+    decisions,
     decompose,
     deviations,
     discussions,
@@ -28,16 +34,20 @@ from mio_taskhub.api import (
     ideas,
     ideas_breakdown,
     ideas_discussion,
+    inbox,
     material_panel,
     memory,
     mio_runtime,
     nightrun,
     observability,
     plans,
+    readiness,
+    review_meetings,
     reviews,
     runs,
     scheduled_jobs,
     scheduler_control,
+    task_diff,
     task_documents,
     task_graph,
     task_stages,
@@ -52,10 +62,13 @@ from mio_taskhub.api.board import board_summary as _board_summary
 from mio_taskhub.api.insights import router as insights_router
 from mio_taskhub.db import engine as db_engine
 from mio_taskhub.db import get_session, init_db
+from mio_taskhub.destructive_guard import make_destructive_guard_middleware
 from mio_taskhub.events import ws_manager
+from mio_taskhub.materials.api import router as materials_router
 from mio_taskhub.middleware import RateLimitMiddleware, RequestIDMiddleware
 from mio_taskhub.observability.alerts import get_alert_manager, init_alert_manager
-from mio_taskhub.observability.logging_config import setup_logging
+from mio_taskhub.observability.logging_config import log_buffer, setup_logging
+from mio_taskhub.observability.metrics import render_metrics
 from mio_taskhub.observability.otel import (
     init_otel,
     instrument_app,
@@ -261,7 +274,6 @@ app = FastAPI(
 )
 # v3 UX: gzip 响应压缩（仅 > 1KB 才有收益）
 # 注意：GZipMiddleware 必须先 add（在最内层），否则会被 BaseHTTPMiddleware 拦截
-from fastapi.middleware.gzip import GZipMiddleware
 
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 app.add_middleware(RateLimitMiddleware)
@@ -270,12 +282,10 @@ app.add_middleware(RequestIDMiddleware)
 # 注册在 auth 中间件内侧（此后 main.py 下方才 add 的 auth 在外层先跑）：
 # 无 API 凭据先 401；带 API 凭据但无**管理面**凭据的 destructive 请求 403——
 # REST 直连与 MCP 工具调用同一把尺，MIO_MCP_ALLOW_DESTRUCTIVE 只影响 MCP 客户端层。
-from mio_taskhub.destructive_guard import make_destructive_guard_middleware
 
 app.middleware("http")(make_destructive_guard_middleware())
 init_db()
 
-from mio_taskhub.materials.api import router as materials_router
 
 app.include_router(materials_router, prefix="/api/v1", tags=["materials"])
 
@@ -289,17 +299,14 @@ app.include_router(task_subtasks.router, prefix="/api/v1", tags=["tasks"])
 app.include_router(hall.router, prefix="/api/v1", tags=["tasks"])
 # 决策收件箱（E7 产品化）：待决策 / 待验收 / 失败待处置。
 # ⚠️ 必须在 tasks.router 之前注册：/tasks/inbox 会被 /tasks/{task_id} 抢先匹配（404）
-from mio_taskhub.api import inbox
 
 app.include_router(inbox.router, prefix="/api/v1", tags=["tasks"])
 # 阻塞源聚合（GET /tasks/{id}/blockers）：回答「这个任务为什么动不了」。
 # 与 tasks.router 同前缀，注册在其之前——避免将来有人在 tasks 里加同路径时被抢先匹配。
-from mio_taskhub.api import blockers
 
 app.include_router(blockers.router, prefix="/api/v1", tags=["tasks"])
 # 执行就绪度（GET /tasks/{id}/readiness）：在流程约束之上回答
 # 「能不能开工 / 缺什么输入 / 风险在哪 / 先解哪个」，内部复用 blockers 的流程层结果。
-from mio_taskhub.api import readiness
 
 app.include_router(readiness.router, prefix="/api/v1", tags=["tasks"])
 app.include_router(tasks.router, prefix="/api/v1", tags=["tasks"])
@@ -309,15 +316,12 @@ app.include_router(task_documents.router, prefix="/api/v1", tags=["tasks"])
 # 审批前查漏关卡：显式确认 / 异议闭环 / 快照 / 跨 kind 汇总（规格 §5）
 app.include_router(approval_gap.router, prefix="/api/v1", tags=["approval-gap"])
 # FR-07（任务 c8316737）：任务级只读 diff 路由
-from mio_taskhub.api import task_diff
 
 app.include_router(task_diff.router, prefix="/api/v1", tags=["task-diff"])
 # Decision 一等公民实体（任务 89a90af6，FR-02）
-from mio_taskhub.api import decisions
 
 app.include_router(decisions.router, prefix="/api/v1", tags=["decisions"])
 # 研发评审会（任务 a20f3f9f）：静态 /reviews/extract、/reviews/points 等须先于 reviews 的动态 /{task_id}/reviews 注册
-from mio_taskhub.api import review_meetings
 
 app.include_router(review_meetings.router, prefix="/api/v1", tags=["reviews"])
 app.include_router(agents.router, prefix="/api/v1", tags=["agents"])
@@ -367,11 +371,8 @@ def get_alerts():
     return {"alerts": [], "active_count": 0}
 
 
-from pathlib import Path
 
-from fastapi.responses import HTMLResponse
 
-from mio_taskhub.observability.logging_config import log_buffer
 
 
 @app.get("/dashboard", response_class=HTMLResponse, tags=["dashboard"])
@@ -405,8 +406,6 @@ def landing():
     return HTMLResponse(content="<h1>Landing page not found</h1>", status_code=404)
 
 
-import threading
-from collections import deque
 
 
 class LogBuffer:
@@ -495,7 +494,6 @@ def readyz():
     )
 
 
-from mio_taskhub.observability.metrics import render_metrics
 
 
 @app.get(

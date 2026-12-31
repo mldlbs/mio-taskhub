@@ -35,10 +35,10 @@ def parse_version(s: str) -> tuple[int, int, int, int, str] | None:
 def is_newer(current: str, latest: str) -> bool:
     """latest 是否比 current 新。任一解析失败 → False（fail-safe）。"""
     c = parse_version(current)
-    l = parse_version(latest)
-    if c is None or l is None:
+    lat = parse_version(latest)
+    if c is None or lat is None:
         return False
-    return l > c
+    return lat > c
 
 
 def is_valid_asset_url(url: str) -> bool:

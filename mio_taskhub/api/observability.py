@@ -97,7 +97,7 @@ def list_alert_rules():
                 })
             return {"rules": rules}
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 @router.post("/alert-rules")
@@ -121,7 +121,7 @@ def create_alert_rule(body: AlertRuleCreate):
             db.commit()
             return {"id": rule_id, "ok": True}
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 @router.delete("/alert-rules/{rule_id}")
@@ -133,7 +133,7 @@ def delete_alert_rule(rule_id: str, confirm: bool = Query(False)):
             db.commit()
             return {"ok": True, "policy": policy}
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 @router.patch("/alert-rules/{rule_id}/toggle")
@@ -145,7 +145,7 @@ def toggle_alert_rule(rule_id: str):
             db.commit()
             return {"ok": True}
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 # ── WebSocket Status ─────────────────────────────────────────────────

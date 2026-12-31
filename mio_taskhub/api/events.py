@@ -45,8 +45,10 @@ def get_task_events(task_id: str, limit: int = 50, db: Session = Depends(get_ses
         .limit(limit)
     ).all()
     def _fmt(dt):
-        if dt is None: return None
-        if dt.tzinfo is None: dt = dt.replace(tzinfo=timezone.utc)
+        if dt is None:
+            return None
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
         return dt.isoformat()
     return {
         "task_id": task_id,

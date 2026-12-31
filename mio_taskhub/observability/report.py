@@ -13,6 +13,7 @@ from mio_taskhub.background import get_thread_health
 from mio_taskhub.db import check_connection, engine
 from mio_taskhub.middleware import get_http_metrics
 from mio_taskhub.observability.metrics import _start_time
+from mio_taskhub.observability.scope import delivery_stats
 
 logger = logging.getLogger(__name__)
 
@@ -106,8 +107,6 @@ def _collect_threads() -> dict:
         },
     }
 
-
-from mio_taskhub.observability.scope import delivery_stats
 
 
 def _collect_tasks() -> dict:

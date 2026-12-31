@@ -151,8 +151,8 @@ def _stacked_task_base(local_sha, master_base):
     refs = run_git("for-each-ref", "--format=%(refname)",
                    "refs/heads/task-*", "refs/remotes/origin/task-*")
     best, best_ts = None, _commit_ts(master_base)
-    for ref in refs.stdout.splitlines():
-        ref = ref.strip()
+    for raw_ref in refs.stdout.splitlines():
+        ref = raw_ref.strip()
         if not ref:
             continue
         mb = run_git("merge-base", local, ref).stdout.strip()

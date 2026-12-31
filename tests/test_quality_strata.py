@@ -1,3 +1,4 @@
+# ruff: noqa: E402
 """quality_strata.py 单测（T2.3 P 系列观测分层 V2）。"""
 import json
 import sqlite3

@@ -168,21 +168,26 @@ class FeedbackReporter(BackgroundWorker):
         })
 
 
-_reporter: FeedbackReporter | None = None
+class _ReporterState:
+    reporter: FeedbackReporter | None = None
+
+
+_reporter_state = _ReporterState()
 
 
 def start_feedback_reporter() -> FeedbackReporter | None:
     """Start the singleton reporter. Returns None when disabled or already running."""
-    global _reporter
     if not _env_bool("MIO_FEEDBACK_REPORT", False):
         logger.info("feedback reporter off; set MIO_FEEDBACK_REPORT=1 to enable")
         return None
-    if _reporter is not None and _reporter._thread and _reporter._thread.is_alive():
-        return _reporter
-    _reporter = FeedbackReporter()
-    _reporter.start()
-    return _reporter
+    reporter = _reporter_state.reporter
+    if reporter is not None and reporter._thread and reporter._thread.is_alive():
+        return reporter
+    reporter = FeedbackReporter()
+    reporter.start()
+    _reporter_state.reporter = reporter
+    return reporter
 
 
 def get_feedback_reporter() -> FeedbackReporter | None:
-    return _reporter
+    return _reporter_state.reporter

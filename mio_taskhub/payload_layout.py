@@ -81,7 +81,7 @@ def extract_zip(zip_path, dest) -> str:
             try:
                 target.relative_to(dest_resolved)
             except ValueError:
-                raise OSError("zip 内含越界路径：%s" % info.filename)
+                raise OSError("zip 内含越界路径：%s" % info.filename) from None
             if info.is_dir():
                 target.mkdir(parents=True, exist_ok=True)
                 continue

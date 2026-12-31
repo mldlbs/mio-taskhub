@@ -64,8 +64,8 @@ def load_process_probes(root: Path) -> dict:
             text = path.read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
-        for line in text.splitlines():
-            line = line.strip()
+        for raw_line in text.splitlines():
+            line = raw_line.strip()
             if not line:
                 continue
             try:
@@ -138,7 +138,7 @@ def _percentile(sorted_vals, p):
 
 def scatter_histogram(rows):
     """rows=[(lag, eff)] → 文本散点（行=lag 桶，列=eff 桶）；跳过缺失值。"""
-    rows = [(l, e) for l, e in rows if l is not None]
+    rows = [(lag, e) for lag, e in rows if lag is not None]
     lag_edges = [0, 300, 600, 1200, 3600, float("inf")]
     eff_buckets = sorted({r[1] for r in rows if r[1] is not None}) or ["?"]
     # 收敛到最多 6 个 eff 列
@@ -208,7 +208,7 @@ def main(argv=None):
     print("== heartbeat_lag_seconds vs effective_timeout_seconds ==")
     lag_eff = [(s["payload"].get("heartbeat_lag_seconds"),
                 s["payload"].get("effective_timeout_seconds")) for s in samples]
-    lags = sorted(l for l, _ in lag_eff if l is not None)
+    lags = sorted(lag for lag, _ in lag_eff if lag is not None)
     if lags:
         print(f"  lag: n={len(lags)} min={lags[0]:.1f} "
               f"p50={_percentile(lags, 0.5):.1f} "
@@ -217,7 +217,7 @@ def main(argv=None):
     if effs:
         print(f"  eff: n={len(effs)} min={effs[0]:.0f} "
               f"p50={_percentile(effs, 0.5):.0f} max={effs[-1]:.0f}")
-    margins = sorted(l - e for l, e in lag_eff if l is not None and e is not None)
+    margins = sorted(lag - e for lag, e in lag_eff if lag is not None and e is not None)
     if margins:
         print(f"  margin(lag-eff): p50={_percentile(margins, 0.5):.1f}s "
               f"p95={_percentile(margins, 0.95):.1f}s")

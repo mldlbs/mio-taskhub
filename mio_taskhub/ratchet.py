@@ -77,8 +77,8 @@ def check_ratchet(db: Session, task_id: str, kind: str, content):
         return [], []
     now = datetime.now(timezone.utc)
     blocked, bumps = [], []
-    for metric, value in current_metrics(kind, content).items():
-        value = int(value)
+    for metric, raw_value in current_metrics(kind, content).items():
+        value = int(raw_value)
         row = _baseline_row(db, task_id, kind, metric)
         if row is None:
             db.add(RatchetBaseline(task_id=task_id, kind=kind, metric=metric,

@@ -365,22 +365,27 @@ class CronEngine:
                 logger.exception("cron engine tick failed")
 
 
-_engine: CronEngine | None = None
+class _EngineState:
+    engine: CronEngine | None = None
+
+
+_engine_state = _EngineState()
 
 
 def start_cron_engine() -> CronEngine:
-    global _engine
-    if _engine is None:
-        _engine = CronEngine()
-    _engine.start()
-    return _engine
+    engine = _engine_state.engine
+    if engine is None:
+        engine = CronEngine()
+        _engine_state.engine = engine
+    engine.start()
+    return engine
 
 
 def stop_cron_engine():
-    global _engine
-    if _engine:
-        _engine.stop()
+    engine = _engine_state.engine
+    if engine:
+        engine.stop()
 
 
 def get_cron_engine() -> CronEngine | None:
-    return _engine
+    return _engine_state.engine

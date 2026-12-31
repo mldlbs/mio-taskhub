@@ -144,7 +144,9 @@ def create_discussion(body: dict, db: Session = Depends(get_session)):
         mode=mode, roles=roles, review=review, prompt_snapshot=snapshot,
         ended_at=_now() if status == "closed" else None,
     )
-    db.add(d); db.commit(); db.refresh(d)
+    db.add(d)
+    db.commit()
+    db.refresh(d)
     for m in body.get("messages", []):
         db.add(DiscussionMessage(discussion_id=d.id, author=m.get("author", ""),
                                  role=m.get("role", "user"), content=m.get("content", "")))
@@ -222,7 +224,9 @@ def close_discussion(discussion_id: str, body: dict, db: Session = Depends(get_s
         ))
     emit_event(db, type="discussion_closed", entity="discussion",
                        entity_id=discussion_id, payload={"conclusions": d.conclusions})
-    db.add(d); db.commit(); db.refresh(d)
+    db.add(d)
+    db.commit()
+    db.refresh(d)
     return _disc_full(d, db)
 
 

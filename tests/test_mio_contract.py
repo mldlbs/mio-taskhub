@@ -39,9 +39,9 @@ def _flag_script() -> str:
 
 @pytest.fixture(autouse=True)
 def _reset_contract_cache():
-    mio._contract_last = None
+    mio._contract_cache.last = None
     yield
-    mio._contract_last = None
+    mio._contract_cache.last = None
 
 
 def _fake_json_stdout(payloads):
@@ -168,12 +168,12 @@ def test_contract_alert_fires_then_resolves(monkeypatch):
 def test_contract_alert_silent_when_never_checked(monkeypatch):
     """未跑过/结果过期 → 不告警（fail-open）。"""
     mgr = init_alert_manager()
-    mio._contract_last = None
+    mio._contract_cache.last = None
     mgr._last_eval = 0
     assert "MioContractDrift" not in {a["name"] for a in mgr.get_active()}
 
     # 过期（epoch 远古）→ 同样静默
-    mio._contract_last = {"ok": False, "available": True, "epoch": 1.0,
+    mio._contract_cache.last = {"ok": False, "available": True, "epoch": 1.0,
                           "interval_s": 3600, "probes": []}
     mgr._last_eval = 0
     assert "MioContractDrift" not in {a["name"] for a in mgr.get_active()}

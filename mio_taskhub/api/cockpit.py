@@ -71,7 +71,7 @@ async def _build_hypotheses(idea: Idea, db: Session) -> dict:
         cr = await asyncio.to_thread(mio_runtime.creativity,
                                      limit=100, timeout=2.5, with_status=False)
     except Exception:
-        raise SectionDegraded("mio_timeout")
+        raise SectionDegraded("mio_timeout") from None
     if not cr.get("available"):
         raise SectionDegraded("mio_unavailable")
     if not cr.get("ok", True):
@@ -402,7 +402,7 @@ def dismiss_idea_next_action(idea_id: str, body: dict, db: Session = Depends(get
     try:
         pref = dismiss_rule(db, idea, rule_id, user)
     except ValueError as e:
-        raise HTTPException(409, str(e))
+        raise HTTPException(409, str(e)) from e
     return {"ok": True, "rule_id": pref.rule_id,
             "dismissed_at": pref.dismissed_at.isoformat(),
             "condition_snapshot": pref.condition_snapshot}

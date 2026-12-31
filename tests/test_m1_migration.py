@@ -63,7 +63,9 @@ class TestM1Schema:
         # 创建一个 task 走 init_db（conftest 已自动调），应被回填
         with Session(engine) as s:
             t = Task(title="backfill test", state=TaskState.QUEUED, stage=TaskStage.READY)
-            s.add(t); s.commit(); s.refresh(t)
+            s.add(t)
+            s.commit()
+            s.refresh(t)
         init_db()  # 再跑一次回填
         with Session(engine) as s:
             t2 = s.get(Task, t.id)
@@ -77,7 +79,8 @@ def _mk_task(state_val, stage_val, title="t"):
     """走 ORM 创建（拿到所有 NOT NULL 默认），再 UPDATE state/stage 制造脏数据。"""
     with Session(engine) as s:
         t = Task(id=title, title=title, state=TaskState.QUEUED, stage=TaskStage.READY)
-        s.add(t); s.commit()
+        s.add(t)
+        s.commit()
     with engine.begin() as conn:
         conn.execute(
             text("UPDATE task SET state=:s, stage=:st WHERE id=:id"),

@@ -266,6 +266,6 @@ def test_stalled_metric_excludes_queued():
                    last_transition_at=datetime.now(timezone.utc) - timedelta(hours=2)))
         s.commit()
     text = client.get("/metrics").text
-    total = sum(float(l.rsplit(" ", 1)[1]) for l in text.splitlines()
-                if l.startswith("taskhub_task_stalled_total{"))
+    total = sum(float(line.rsplit(" ", 1)[1]) for line in text.splitlines()
+                if line.startswith("taskhub_task_stalled_total{"))
     assert total == 1, f"应只计 CLAIMED（=1），实得 {total}"

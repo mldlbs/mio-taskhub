@@ -16,7 +16,9 @@ from mio_taskhub.workflow.transitions import apply_transition
 def _mk(title="proj1", state=TaskState.QUEUED, stage=TaskStage.BRAINSTORMING):
     with Session(engine) as s:
         t = Task(id=title, title=title, state=state, stage=stage)
-        s.add(t); s.commit(); s.refresh(t)
+        s.add(t)
+        s.commit()
+        s.refresh(t)
         s.expunge(t)
     return t
 
@@ -39,7 +41,9 @@ def _apply(task_id: str, to_state: State, to_stage: Stage,
     with Session(engine) as s:
         t = s.get(Task, task_id)
         _, ev = apply_transition(t, to_state, to_stage, actor, f"test:{to_state.value}", reason=reason)
-        s.add(t); s.add(ev); s.commit()
+        s.add(t)
+        s.add(ev)
+        s.commit()
         s.refresh(t)
         s.expunge(t)
     return t

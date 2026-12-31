@@ -1,3 +1,4 @@
+# ruff: noqa: E402
 """T4.2 repro_build.py 单测。"""
 import sys
 import zipfile
@@ -25,8 +26,10 @@ def test_sha256_file(tmp_path):
 
 
 def test_manifest_identical_dirs(tmp_path):
-    d1 = tmp_path / "d1"; d2 = tmp_path / "d2"
-    d1.mkdir(); d2.mkdir()
+    d1 = tmp_path / "d1"
+    d2 = tmp_path / "d2"
+    d1.mkdir()
+    d2.mkdir()
     (d1 / "x.txt").write_bytes(b"abc")
     (d2 / "x.txt").write_bytes(b"abc")
     r = rb.compare(d1, d2)
@@ -35,8 +38,10 @@ def test_manifest_identical_dirs(tmp_path):
 
 
 def test_compare_detects_differ(tmp_path):
-    d1 = tmp_path / "d1"; d2 = tmp_path / "d2"
-    d1.mkdir(); d2.mkdir()
+    d1 = tmp_path / "d1"
+    d2 = tmp_path / "d2"
+    d1.mkdir()
+    d2.mkdir()
     (d1 / "x.txt").write_bytes(b"abc")
     (d2 / "x.txt").write_bytes(b"abd")
     r = rb.compare(d1, d2)
@@ -46,7 +51,8 @@ def test_compare_detects_differ(tmp_path):
 
 def test_zip_compare_ignores_mtime(tmp_path):
     """zip 成员内容一致时，即使 mtime 不同也应判可复现。"""
-    z1 = tmp_path / "a.zip"; z2 = tmp_path / "b.zip"
+    z1 = tmp_path / "a.zip"
+    z2 = tmp_path / "b.zip"
     _mkzip(z1, {"m.py": b"print(1)"})
     _mkzip(z2, {"m.py": b"print(1)"})
     r = rb.compare_zip(z1, z2)
@@ -63,7 +69,8 @@ def test_normalized_hash_exe_zeroes_timestamp(tmp_path):
         buf[0x80:0x84] = b"PE\x00\x00"
         buf[0x88:0x8C] = ts.to_bytes(4, "little")
         return bytes(buf)
-    a = tmp_path / "a.exe"; b = tmp_path / "b.exe"
+    a = tmp_path / "a.exe"
+    b = tmp_path / "b.exe"
     a.write_bytes(_mkexe(1792036307))
     b.write_bytes(_mkexe(1792036372))
     assert rb._normalized_hash(a) == rb._normalized_hash(b)

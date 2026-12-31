@@ -21,8 +21,12 @@ DEFAULT_ROLE_PROMPTS = {
 DEFAULT_RISK_VOCAB = ["高风险", "合规", "用户数据", "花钱"]
 
 # 进程内缓存：None=未加载；dict=已加载（配置端点写入后置 None 触发热更新）
-_PROMPT_CACHE: dict | None = None
-_VOCAB_CACHE: list | None = None
+class _CacheState:
+    prompts: dict | None = None
+    vocab: list | None = None
+
+
+_cache = _CacheState()
 
 
 def _cache_key(row: RolePrompt) -> tuple:
@@ -45,19 +49,17 @@ def ensure_seeds(db: Session) -> None:
 
 def load_prompts(db: Session) -> dict:
     """role -> {prompt, version, updated_at}；带缓存，调用 ensure_seeds 保证有种子。"""
-    global _PROMPT_CACHE
-    if _PROMPT_CACHE is not None:
-        return _PROMPT_CACHE
+    if _cache.prompts is not None:
+        return _cache.prompts
     ensure_seeds(db)
     rows = db.exec(select(RolePrompt)).all()
-    _PROMPT_CACHE = {r.role: {"prompt": r.prompt, "version": r.version,
-                              "updated_at": r.updated_at.isoformat()} for r in rows}
-    return _PROMPT_CACHE
+    _cache.prompts = {r.role: {"prompt": r.prompt, "version": r.version,
+                               "updated_at": r.updated_at.isoformat()} for r in rows}
+    return _cache.prompts
 
 
 def save_prompts(db: Session, updates: dict) -> dict:
     """批量更新 prompt（有变化才 version+1），写库后失效缓存。返回更新后的全量。"""
-    global _PROMPT_CACHE
     ensure_seeds(db)
     now = _now()
     for role, prompt in updates.items():
@@ -72,7 +74,7 @@ def save_prompts(db: Session, updates: dict) -> dict:
             row.updated_at = now
             db.add(row)
     db.commit()
-    _PROMPT_CACHE = None
+    _cache.prompts = None
     return load_prompts(db)
 
 
@@ -90,13 +92,12 @@ def snapshot_for(db: Session, roles: list) -> dict:
 
 def load_risk_vocab_db(db: Session) -> list:
     """读 DB 词表（带缓存）：未配置返回 []，由上层回落默认常量。"""
-    global _VOCAB_CACHE
-    if _VOCAB_CACHE is not None:
-        return _VOCAB_CACHE
+    if _cache.vocab is not None:
+        return _cache.vocab
     ensure_seeds(db)
     row = db.exec(select(AppConfig).where(AppConfig.key == "risk_vocab")).first()
-    _VOCAB_CACHE = list(row.value) if row is not None and isinstance(row.value, list) else []
-    return _VOCAB_CACHE
+    _cache.vocab = list(row.value) if row is not None and isinstance(row.value, list) else []
+    return _cache.vocab
 
 
 def vocab_configured(db: Session) -> bool:
@@ -107,7 +108,6 @@ def vocab_configured(db: Session) -> bool:
 
 def save_risk_vocab(db: Session, words: list) -> list:
     """写入 DB 词表并失效缓存（env 覆盖时仍可写，读取优先级 env > DB > 默认）。"""
-    global _VOCAB_CACHE
     if not isinstance(words, list) or not all(isinstance(w, str) and w.strip() for w in words):
         raise ValueError("words must be a list of non-empty strings")
     cleaned = [w.strip() for w in words]
@@ -120,12 +120,11 @@ def save_risk_vocab(db: Session, words: list) -> list:
         row.updated_at = _now()
     db.add(row)
     db.commit()
-    _VOCAB_CACHE = cleaned
+    _cache.vocab = cleaned
     return cleaned
 
 
 def invalidate() -> None:
     """全局失效（测试隔离 / 配置联动用）。"""
-    global _PROMPT_CACHE, _VOCAB_CACHE
-    _PROMPT_CACHE = None
-    _VOCAB_CACHE = None
+    _cache.prompts = None
+    _cache.vocab = None

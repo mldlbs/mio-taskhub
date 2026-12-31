@@ -130,7 +130,7 @@ def test_diff_e3_view_log_written(tmp_path, monkeypatch):
 
     lines = log_file.read_text(encoding="utf-8").strip().splitlines()
     assert len(lines) == 3
-    recs = [_json.loads(l) for l in lines]
+    recs = [_json.loads(line) for line in lines]
     by_task = {r["task_id"]: r for r in recs}
     assert by_task["nonexist-e3"]["http_status"] == 404
     assert by_task["nonexist-e3"]["action"] == "view"

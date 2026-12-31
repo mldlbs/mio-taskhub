@@ -1,3 +1,4 @@
+# ruff: noqa: E402
 """harness 单元测试（T1.2 DoD：summarize 自动判据 0 假阳性/0 假阴性）。
 
 覆盖：
@@ -334,10 +335,10 @@ def test_s2_unit_live(tmp_path):
                            "--server-logs", str(tmp_path / "logs")],
                           profiles.full_child_env(dict(os.environ), arm))
         assert proc.returncode == 0, proc.stderr[-3000:]
-        lines = [json.loads(l) for l in jsonl.read_text(encoding="utf-8").splitlines() if l]
+        lines = [json.loads(line) for line in jsonl.read_text(encoding="utf-8").splitlines() if line]
         assert lines[0]["kind"] == "ground_truth", "ground_truth 必须先写（04 §3.1）"
         assert lines[0]["expect"]["submit_status"] == expect
-        submit = [l for l in lines if l["kind"] == "http"][-1]
+        submit = [line for line in lines if line["kind"] == "http"][-1]
         assert submit["status"] == expect, f"{arm}: {submit}"
         statuses[arm] = submit["status"]
     assert statuses == {"T": 422, "C": 200}

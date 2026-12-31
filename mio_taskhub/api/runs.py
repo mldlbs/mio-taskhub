@@ -470,7 +470,7 @@ def _submit_result_impl(run_id: str, body: dict, agent: str | None = None,  # no
         try:
             check_submit(db, task, run, body)
         except GateError as exc:
-            raise HTTPException(exc.status, detail=exc.as_detail())
+            raise HTTPException(exc.status, detail=exc.as_detail()) from exc
     run.result = body.get("result", "")
     run.exit_code = body.get("exit_code", 0 if success else 1)
     run.finished_at = _now()
@@ -661,7 +661,8 @@ def _handle_success(task, run, m1_events, db=None):
     if task.state == TaskState.CLAIMED:
         _, e0 = _safe_transition(task, State.RUNNING, Stage.IMPLEMENTING,
                                  ActorType.AGENT, run.agent_name, reason="auto-start before submit")
-        if e0: m1_events.append(e0)
+        if e0:
+            m1_events.append(e0)
 
     recovered = False
     if task.state == TaskState.FAILED:
@@ -676,17 +677,20 @@ def _handle_success(task, run, m1_events, db=None):
             ActorType.SYSTEM, "auto:late_result_recovery",
             reason="late_result_recovery: 超时判死后 agent 正常提交成功结果",
         )
-        if er: m1_events.append(er)
+        if er:
+            m1_events.append(er)
         recovered = task.state == TaskState.COMPLETED
 
     if task.state != TaskState.COMPLETED:
         _, e1 = _safe_transition(task, State.COMPLETED, Stage.IMPLEMENTING,
                                  ActorType.AGENT, run.agent_name, reason="submit_result success")
-        if e1: m1_events.append(e1)
+        if e1:
+            m1_events.append(e1)
     task.retry_at = None
     _, e2 = _safe_transition(task, State.COMPLETED, Stage.REVIEW,
                              ActorType.SYSTEM, "auto:send-to-review", reason="T4")
-    if e2: m1_events.append(e2)
+    if e2:
+        m1_events.append(e2)
     # 状态机拒绝时返回真实状态，不再谎报 completed（_safe_transition 会静默吞掉
     # IllegalTransition；曾导致 requeue 后迟到提交 task 实为 queued 却回 completed）。
     if task.state != TaskState.COMPLETED:
@@ -719,7 +723,8 @@ def _handle_failure(task, run, m1_events, payload):
     if task.state == TaskState.CLAIMED:
         _, e0 = _safe_transition(task, State.RUNNING, Stage.IMPLEMENTING,
                                  ActorType.AGENT, run.agent_name, reason="auto-start before fail")
-        if e0: m1_events.append(e0)
+        if e0:
+            m1_events.append(e0)
     if task.attempt < task.max_retries:
         if task.max_retries == 0:
             return _fail_permanently(task, run, m1_events)
@@ -731,7 +736,8 @@ def _fail_permanently(task, run, m1_events):
     """永久失败（max_retries=0 或已耗尽）。"""
     _, e = _safe_transition(task, State.FAILED, Stage.IMPLEMENTING,
                             ActorType.AGENT, run.agent_name, reason="submit_result fail (max reached)")
-    if e: m1_events.append(e)
+    if e:
+        m1_events.append(e)
     task.retry_at = None
     return "failed", {"success": False, "state": "failed", "attempt": task.attempt, "max_retries": task.max_retries}
 
@@ -740,13 +746,15 @@ def _fail_with_retry(task, run, m1_events, payload):
     """失败后重试（指数退避）。"""
     _, e1 = _safe_transition(task, State.FAILED, Stage.IMPLEMENTING,
                              ActorType.AGENT, run.agent_name, reason="submit_result fail")
-    if e1: m1_events.append(e1)
+    if e1:
+        m1_events.append(e1)
     task.retry_count = (task.retry_count or 0) + 1
     backoff = _retry_at_for(task)
     task.retry_at = _now() + backoff
     _, e2 = _safe_transition(task, State.RETRYING, Stage.IMPLEMENTING,
                              ActorType.SYSTEM, "auto:retry", reason="T9")
-    if e2: m1_events.append(e2)
+    if e2:
+        m1_events.append(e2)
     return "retrying", {
         "success": False, "state": "retrying",
         "attempt": task.attempt, "max_retries": task.max_retries,

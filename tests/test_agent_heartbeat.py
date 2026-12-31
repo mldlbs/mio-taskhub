@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi.testclient import TestClient
 from sqlmodel import Session, select
 
+from mio_taskhub import background
 from mio_taskhub.db import engine
 from mio_taskhub.main import app
 from mio_taskhub.models import Agent, AgentStatus
@@ -33,7 +34,8 @@ def test_heartbeat_refreshes_existing_agent():
         a = s.get(Agent, "hexist")
         a.status = AgentStatus.OFFLINE
         a.last_heartbeat = datetime.now(timezone.utc) - timedelta(hours=1)
-        s.add(a); s.commit()
+        s.add(a)
+        s.commit()
     r = client.post("/api/v1/agents/heartbeat", json={"name": "hexist"})
     assert r.status_code == 200
     a = _agent("hexist")
@@ -56,8 +58,6 @@ def test_heartbeat_requires_name():
     assert r.status_code in (400, 422)
 
 
-from mio_taskhub import background
-
 
 def _mk_agent(name, status=AgentStatus.ONLINE, hb_age_sec=None):
     with Session(engine) as s:
@@ -66,7 +66,8 @@ def _mk_agent(name, status=AgentStatus.ONLINE, hb_age_sec=None):
             a.last_heartbeat = datetime.now(timezone.utc) - timedelta(seconds=hb_age_sec)
         else:
             a.last_heartbeat = datetime.now(timezone.utc)
-        s.add(a); s.commit()
+        s.add(a)
+        s.commit()
 
 
 def _agent_status(name):
@@ -86,7 +87,9 @@ def test_active_run_agent_not_marked_offline():
     _mk_agent("busy-stale", status=AgentStatus.ONLINE, hb_age_sec=9999)  # 心跳陈旧
     with Session(engine) as s:
         t = Task(title="busy-stale-task", stage=TaskStage.READY)
-        s.add(t); s.commit(); s.refresh(t)
+        s.add(t)
+        s.commit()
+        s.refresh(t)
     # 以该 agent 领取 → 产生活跃 run
     r = client.post("/api/v1/tasks/claim", params={"agent": "busy-stale"})
     assert r.status_code == 200
@@ -116,7 +119,8 @@ def test_null_heartbeat_stale_agent_marked_offline():
         a = Agent(name="ghost1", agent_type="cli", status=AgentStatus.ONLINE)
         a.last_heartbeat = None
         a.registered_at = datetime.now(timezone.utc) - timedelta(seconds=600)
-        s.add(a); s.commit()
+        s.add(a)
+        s.commit()
     background._mark_stale_agents()
     assert _agent_status("ghost1") == AgentStatus.OFFLINE
 
@@ -127,7 +131,8 @@ def test_null_heartbeat_fresh_agent_stays_online():
         a = Agent(name="ghost2", agent_type="cli", status=AgentStatus.ONLINE)
         a.last_heartbeat = None
         a.registered_at = datetime.now(timezone.utc) - timedelta(seconds=10)
-        s.add(a); s.commit()
+        s.add(a)
+        s.commit()
     background._mark_stale_agents()
     assert _agent_status("ghost2") == AgentStatus.ONLINE
 
@@ -187,7 +192,8 @@ def test_claim_by_id_not_queued_reports_state_and_hint():
         from mio_taskhub.models import Task, TaskState
         task = s.get(Task, t["id"])
         task.state = TaskState.FAILED
-        s.add(task); s.commit()
+        s.add(task)
+        s.commit()
     r = client.post("/api/v1/tasks/claim",
                     params={"agent": "queued-claim-agent", "task_id": t["id"]})
     assert r.status_code == 409
@@ -314,19 +320,23 @@ def test_agent_offline_recycles_run():
     from mio_taskhub.models import Run, RunState, Task, TaskStage, TaskState
     with Session(engine) as s:
         t = Task(title="zombie-task", stage=TaskStage.READY, timeout_min=600)  # 10 分钟超时
-        s.add(t); s.commit(); s.refresh(t)
+        s.add(t)
+        s.commit()
+        s.refresh(t)
         tid = t.id
     claim = client.post("/api/v1/tasks/claim", params={"agent": "zombie"}).json()
     rid = claim["id"]
     with Session(engine) as s:
         a = s.get(Agent, "zombie")
         a.status = AgentStatus.OFFLINE
-        s.add(a); s.commit()
+        s.add(a)
+        s.commit()
     # 人为制造 run 心跳过期（但未到 task.timeout_min）
     with Session(engine) as s:
         run = s.get(Run, rid)
         run.last_heartbeat = datetime.now(timezone.utc) - timedelta(seconds=200)
-        s.add(run); s.commit()
+        s.add(run)
+        s.commit()
     background._on_timeout(rid, tid)
     with Session(engine) as s:
         run = s.get(Run, rid)
@@ -348,7 +358,9 @@ def test_sweep_recycles_offline_agent_run_despite_large_timeout():
     from mio_taskhub.models import Run, RunState, Task, TaskStage, TaskState
     with Session(engine) as s:
         t = Task(title="sweep-zombie-task", stage=TaskStage.READY, timeout_min=600)
-        s.add(t); s.commit(); s.refresh(t)
+        s.add(t)
+        s.commit()
+        s.refresh(t)
         tid = t.id
     claim = client.post("/api/v1/tasks/claim", params={"agent": "sweep-zombie"}).json()
     rid = claim["id"]
@@ -357,7 +369,9 @@ def test_sweep_recycles_offline_agent_run_despite_large_timeout():
         a.status = AgentStatus.OFFLINE
         run = s.get(Run, rid)
         run.last_heartbeat = datetime.now(timezone.utc) - timedelta(seconds=200)  # 未到 run 超时
-        s.add(a); s.add(run); s.commit()
+        s.add(a)
+        s.add(run)
+        s.commit()
     # 直接跑 sweep（走真实触发路径）
     sweep = background.HeartbeatSweep(get_runs=background._get_runs,
                                   on_timeout=background._on_timeout, on_alive=lambda r: None)
@@ -380,13 +394,16 @@ def _claim_offline_agent_task(agent_name, title, timeout_min=None):
     _mk_agent(agent_name, status=AgentStatus.ONLINE)
     with Session(engine) as s:
         t = Task(title=title, stage=TaskStage.READY, timeout_min=timeout_min)
-        s.add(t); s.commit(); s.refresh(t)
+        s.add(t)
+        s.commit()
+        s.refresh(t)
         tid = t.id
     claim = client.post("/api/v1/tasks/claim", params={"agent": agent_name}).json()
     with Session(engine) as s:
         a = s.get(Agent, agent_name)
         a.status = AgentStatus.OFFLINE
-        s.add(a); s.commit()
+        s.add(a)
+        s.commit()
     return tid, claim["id"]
 
 
@@ -414,7 +431,8 @@ def test_sweep_keeps_run_within_baseline_when_agent_offline():
     with Session(engine) as s:
         run = s.get(Run, rid)
         run.last_heartbeat = datetime.now(timezone.utc) - timedelta(seconds=71)
-        s.add(run); s.commit()
+        s.add(run)
+        s.commit()
 
     timed_out = []
     sweep = background.HeartbeatSweep(get_runs=background._get_runs,
@@ -433,7 +451,8 @@ def test_offline_agent_reclaim_capped_at_baseline():
     with Session(engine) as s:
         run = s.get(Run, rid)
         run.last_heartbeat = datetime.now(timezone.utc) - timedelta(seconds=130)
-        s.add(run); s.commit()
+        s.add(run)
+        s.commit()
 
     timed_out = []
     sweep = background.HeartbeatSweep(get_runs=background._get_runs,

@@ -57,7 +57,7 @@ def split_command(cmd: str) -> list[str]:
     try:
         parts = shlex.split(cmd or "", posix=(os.name != "nt"))
     except ValueError as e:
-        raise ValueError(f"命令无法解析：{e}")
+        raise ValueError(f"命令无法解析：{e}") from e
     if os.name == "nt":
         parts = [p[1:-1] if len(p) >= 2 and p[0] == p[-1] == '"' else p for p in parts]
     return [p for p in parts if p]
@@ -291,22 +291,27 @@ class NightRunner:
         self.stop_agents()
 
 
-_runner: NightRunner | None = None
+class _RunnerState:
+    runner: NightRunner | None = None
+
+
+_runner_state = _RunnerState()
 
 
 def start_night_runner() -> NightRunner:
-    global _runner
-    if _runner is None:
-        _runner = NightRunner()
-    _runner.start()
-    return _runner
+    runner = _runner_state.runner
+    if runner is None:
+        runner = NightRunner()
+        _runner_state.runner = runner
+    runner.start()
+    return runner
 
 
 def stop_night_runner():
-    global _runner
-    if _runner:
-        _runner.shutdown()
+    runner = _runner_state.runner
+    if runner:
+        runner.shutdown()
 
 
 def get_runner() -> NightRunner | None:
-    return _runner
+    return _runner_state.runner

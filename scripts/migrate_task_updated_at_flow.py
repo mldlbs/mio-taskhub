@@ -1,4 +1,5 @@
-﻿"""task.updated_at 迁移的端到端自动化流程（预检 → 授权 → 迁移 → 验证 → 失败回滚）。
+﻿# ruff: noqa: E402
+"""task.updated_at 迁移的端到端自动化流程（预检 → 授权 → 迁移 → 验证 → 失败回滚）。
 
 授权走既有 taskhub 评审状态机：要求指定任务存在一条 approve 评审，
 且 artifacts 同时包含 scope / db_content_hash / code_commit，防止复用旧审批。

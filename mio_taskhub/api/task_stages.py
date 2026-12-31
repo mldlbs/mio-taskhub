@@ -461,7 +461,7 @@ def _check_done_gate(t: Task, db: Session):
     try:
         return check_done(db, t)
     except GateError as exc:
-        raise HTTPException(exc.status, detail=exc.as_detail())
+        raise HTTPException(exc.status, detail=exc.as_detail()) from exc
 
 
 def _transition_to_stage(task, to_state, stage, actor_type, actor_id, reason, m1_events):
@@ -557,7 +557,7 @@ def cancel_task(task_id: str, confirm: bool = Query(False),
         )
         db.add(m1_event)
     except IllegalTransition:
-        raise HTTPException(409, f"task {task_id} 不可取消（终态）")
+        raise HTTPException(409, f"task {task_id} 不可取消（终态）") from None
     emit_event(db, type="task_cancelled", entity="task", entity_id=task_id,
                        payload={"reason": reason,
                                 **({"detail": detail} if detail else {})})
@@ -594,7 +594,7 @@ def retry_task(task_id: str, body: dict | None = None, db: Session = Depends(get
         )
         db.add(m1_event)
     except IllegalTransition as e:
-        raise HTTPException(409, f"retry 非法: {e}")
+        raise HTTPException(409, f"retry 非法: {e}") from e
     emit_event(db, type="task_retry_manual", entity="task", entity_id=t.id,
                        payload={"from_state": orig_state, "attempt": t.attempt, "max_retries": t.max_retries})
     db.add(t)
@@ -618,7 +618,7 @@ def advance_stage(task_id: str, body: dict, db: Session = Depends(get_session)):
     try:
         dst = TaskStage(target)
     except ValueError:
-        raise HTTPException(400, f"invalid target_stage: {target}")
+        raise HTTPException(400, f"invalid target_stage: {target}") from None
     src = t.stage if isinstance(t.stage, TaskStage) else TaskStage(t.stage)
     if not TaskStage.can_advance(src, dst):
         raise HTTPException(400, f"cannot advance from {src.value} to {dst.value}")
@@ -682,7 +682,7 @@ def advance_stage(task_id: str, body: dict, db: Session = Depends(get_session)):
                                   actor, actor_id,
                                   f"advance {src.value}→{dst.value}", m1_events)
     except M1Illegal as exc:
-        raise HTTPException(400, f"state machine rejected advance: {exc}")
+        raise HTTPException(400, f"state machine rejected advance: {exc}") from exc
     if forced_gate:
         emit_event(db, type="task_stage_gate_forced", entity="task", entity_id=task_id,
                    payload={"target": dst.value, "gate": forced_gate})
@@ -706,7 +706,7 @@ def move_to_stage(task_id: str, body: dict, db: Session = Depends(get_session)):
     try:
         dst = TaskStage(target)
     except ValueError:
-        raise HTTPException(400, f"invalid target_stage: {target}")
+        raise HTTPException(400, f"invalid target_stage: {target}") from None
     src = t.stage if isinstance(t.stage, TaskStage) else TaskStage(t.stage)
     if src in (TaskStage.DONE, TaskStage.CANCELLED):
         raise HTTPException(400, f"cannot move terminal stage {src.value}")
@@ -763,7 +763,7 @@ def move_to_stage(task_id: str, body: dict, db: Session = Depends(get_session)):
             _transition_to_stage(t, cur_m1, to_st, actor, actor_id,
                                  f"move {src.value}→{dst.value}", m1_events)
     except M1Illegal as exc:
-        raise HTTPException(409, f"stage move 被状态机拒绝: {exc}")
+        raise HTTPException(409, f"stage move 被状态机拒绝: {exc}") from exc
     if forced_gate:
         emit_event(db, type="task_stage_gate_forced", entity="task", entity_id=t.id,
                    payload={"target": dst.value, "gate": forced_gate, "move": True})

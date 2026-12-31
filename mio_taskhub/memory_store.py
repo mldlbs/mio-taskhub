@@ -54,8 +54,8 @@ def _load_all() -> list[dict]:
         return []
     items = []
     with open(_DATA_FILE, encoding="utf-8") as f:
-        for line in f:
-            line = line.strip()
+        for raw_line in f:
+            line = raw_line.strip()
             if not line:
                 continue
             try:

@@ -256,11 +256,16 @@ async def taskhub_claim(
     sys.stderr.write("[mcp-claim] agent=%s task_id=%r agent_type=%r\n" % (agent, task_id, agent_type))
     sys.stderr.flush()
     query = {"agent": agent}
-    if agent_type: query["agent_type"] = agent_type
-    if task_id: query["task_id"] = task_id
-    if project: query["project"] = project
-    if workspace: query["workspace"] = workspace
-    if files: query["files"] = files
+    if agent_type:
+        query["agent_type"] = agent_type
+    if task_id:
+        query["task_id"] = task_id
+    if project:
+        query["project"] = project
+    if workspace:
+        query["workspace"] = workspace
+    if files:
+        query["files"] = files
     claim = await _request("POST", "/tasks/claim", params=query)
     if "error" in claim:
         return _fmt(claim)
@@ -292,7 +297,8 @@ async def taskhub_heartbeat(
     run_token: str | None = Field(default=None, description="per-run 凭据（claim 响应返回的 run_token），经 X-Run-Token 头携带"),
 ) -> str:
     body = {"progress": progress, "pid": os.getpid()}
-    if checkpoint is not None: body["checkpoint"] = checkpoint
+    if checkpoint is not None:
+        body["checkpoint"] = checkpoint
     extra = {"X-Run-Token": run_token} if run_token else None
     resp = await _request("POST", f"/runs/{run_id}/heartbeat",
                           params={"agent": agent}, body=body, headers=extra)
@@ -318,8 +324,10 @@ async def taskhub_submit_result(
     run_token: str | None = Field(default=None, description="per-run 凭据（claim 响应返回的 run_token），经 X-Run-Token 头携带"),
 ) -> str:
     body = {"success": success, "result": result}
-    if exit_code is not None: body["exit_code"] = exit_code
-    if evidence is not None: body["evidence"] = evidence
+    if exit_code is not None:
+        body["exit_code"] = exit_code
+    if evidence is not None:
+        body["evidence"] = evidence
     extra = {"X-Run-Token": run_token} if run_token else None
     return _fmt(await _request("POST", f"/runs/{run_id}/result",
                                params={"agent": agent}, body=body, headers=extra))
@@ -331,8 +339,10 @@ async def taskhub_list_tasks(
     agent_type: str | None = Field(default=None, description="只显示匹配该 agent 类型的任务"),
 ) -> str:
     query = {}
-    if state: query["state"] = state
-    if agent_type: query["agent_type"] = agent_type
+    if state:
+        query["state"] = state
+    if agent_type:
+        query["agent_type"] = agent_type
     data = await _request("GET", "/tasks", params=query)
     if isinstance(data, list):
         return _fmt({"count": len(data), "tasks": data})
@@ -437,8 +447,10 @@ async def taskhub_read_document(
     agent: str | None = Field(default=None, description="当前 agent 名称（可选，随 evidence 留存）", max_length=64),
 ) -> str:
     params = {"kind": kind}
-    if run_id: params["run_id"] = run_id
-    if agent: params["agent"] = agent
+    if run_id:
+        params["run_id"] = run_id
+    if agent:
+        params["agent"] = agent
     return _fmt(await _request("GET", f"/tasks/{task_id}/doc", params=params))
 
 
@@ -674,12 +686,18 @@ async def taskhub_advance_stage(
     evidence: dict | None = Field(default=None, description="完成证据（进 done 时使用）"),
 ) -> str:
     body = {"target_stage": target_stage}
-    if spec_path is not None: body["spec_path"] = spec_path
-    if plan_path is not None: body["plan_path"] = plan_path
-    if review_result is not None: body["review_result"] = review_result
-    if doc_paths is not None: body["doc_paths"] = doc_paths
-    if force: body["force"] = True
-    if evidence is not None: body["evidence"] = evidence
+    if spec_path is not None:
+        body["spec_path"] = spec_path
+    if plan_path is not None:
+        body["plan_path"] = plan_path
+    if review_result is not None:
+        body["review_result"] = review_result
+    if doc_paths is not None:
+        body["doc_paths"] = doc_paths
+    if force:
+        body["force"] = True
+    if evidence is not None:
+        body["evidence"] = evidence
     return _fmt(await _request("POST", f"/tasks/{task_id}/stage", body=body))
 
 
@@ -694,11 +712,16 @@ async def taskhub_move_to_stage(
     force: bool = Field(default=False, description="跳过文档生命周期门控（契约/文档未达 required 状态也强行跳转），会留痕"),
 ) -> str:
     body = {"target_stage": target_stage}
-    if spec_path is not None: body["spec_path"] = spec_path
-    if plan_path is not None: body["plan_path"] = plan_path
-    if review_result is not None: body["review_result"] = review_result
-    if doc_paths is not None: body["doc_paths"] = doc_paths
-    if force: body["force"] = True
+    if spec_path is not None:
+        body["spec_path"] = spec_path
+    if plan_path is not None:
+        body["plan_path"] = plan_path
+    if review_result is not None:
+        body["review_result"] = review_result
+    if doc_paths is not None:
+        body["doc_paths"] = doc_paths
+    if force:
+        body["force"] = True
     return _fmt(await _request("POST", f"/tasks/{task_id}/stage/move", body=body))
 
 
@@ -752,11 +775,16 @@ async def taskhub_update_idea(
     if status is not None:
         return _fmt(await _request("POST", f"/ideas/{idea_id}/status", body={"status": status}))
     body = {}
-    if title is not None: body["title"] = title
-    if description is not None: body["description"] = description
-    if change_reason is not None: body["change_reason"] = change_reason
-    if versioning is not None: body["versioning"] = versioning
-    if track_change is not None: body["track_change"] = track_change
+    if title is not None:
+        body["title"] = title
+    if description is not None:
+        body["description"] = description
+    if change_reason is not None:
+        body["change_reason"] = change_reason
+    if versioning is not None:
+        body["versioning"] = versioning
+    if track_change is not None:
+        body["track_change"] = track_change
     return _fmt(await _request("PATCH", f"/ideas/{idea_id}", body=body))
 
 
@@ -929,9 +957,12 @@ async def taskhub_log_deviation(
 ) -> str:
     body = {"description": description, "severity": severity,
             "requires_user_decision": requires_user_decision}
-    if spec_ref is not None: body["spec_ref"] = spec_ref
-    if attempted_fix is not None: body["attempted_fix"] = attempted_fix
-    if proposed_fix is not None: body["proposed_fix"] = proposed_fix
+    if spec_ref is not None:
+        body["spec_ref"] = spec_ref
+    if attempted_fix is not None:
+        body["attempted_fix"] = attempted_fix
+    if proposed_fix is not None:
+        body["proposed_fix"] = proposed_fix
     return _fmt(await _request("POST", f"/tasks/{task_id}/deviations", body=body))
 
 
@@ -945,9 +976,12 @@ async def taskhub_resolve_deviation(
     decided_by: str | None = Field(default=None, description="决策人"),
 ) -> str:
     body = {"status": status}
-    if resolution is not None: body["resolution"] = resolution
-    if decision_ref is not None: body["decision_ref"] = decision_ref
-    if decided_by is not None: body["decided_by"] = decided_by
+    if resolution is not None:
+        body["resolution"] = resolution
+    if decision_ref is not None:
+        body["decision_ref"] = decision_ref
+    if decided_by is not None:
+        body["decided_by"] = decided_by
     return _fmt(await _request("POST", f"/tasks/{task_id}/deviations/{dev_id}/resolve",
                                body=body))
 
@@ -960,7 +994,8 @@ async def taskhub_confirm_high_risk(
     scope: str = Field(default="high_risk", description="确认范围"),
 ) -> str:
     body = {"confirmed_by": confirmed_by, "scope": scope}
-    if note is not None: body["note"] = note
+    if note is not None:
+        body["note"] = note
     return _fmt(await _request("POST", f"/tasks/{task_id}/confirm", body=body))
 
 

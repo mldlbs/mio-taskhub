@@ -16,6 +16,7 @@ GET    /reviews/meetings/{id}/trace           全链回溯
   - 提取走 mio_taskhub.review.extract，不在此重复解析规则。
 """
 import re
+from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -43,16 +44,20 @@ from mio_taskhub.review import (
     task8_of,
 )
 
+
 # FR-3：LLM enhancer 注入点。默认 None（无 LLM 配置 → 直接降级，不联网）。
 # 部署方可在启动时 set_llm_enhancer(callable) 接入自己的代理；测试可 monkeypatch。
-_LLM_ENHANCER = None
+class _EnhancerSlot:
+    fn: Callable[[list[dict], dict], dict | None] | None = None
+
+
+_LLM_ENHANCER = _EnhancerSlot()
 _LLM_TIMELIMIT_SEC = 8
 
 
 def set_llm_enhancer(fn):
     """注册 LLM enhancer：callable(points:list[dict], ctx:dict) -> dict|None。"""
-    global _LLM_ENHANCER
-    _LLM_ENHANCER = fn
+    _LLM_ENHANCER.fn = fn
 
 
 router = APIRouter(prefix="/reviews", tags=["reviews"])
@@ -542,9 +547,10 @@ def extract_points(body: dict, db: Session = Depends(get_session)):
     include_llm = bool(body.get('include_llm', False))
     if include_llm and candidates:
         raw = None
-        if _LLM_ENHANCER:
+        enhancer = _LLM_ENHANCER.fn
+        if enhancer:
             try:
-                raw = _LLM_ENHANCER(candidates, {'task_id': t.id, 'kinds': kinds})
+                raw = enhancer(candidates, {'task_id': t.id, 'kinds': kinds})
             except Exception as e:
                 degraded = 'error:%s' % type(e).__name__
         candidates, llm_applied, degraded = enhance_with_llm(

@@ -16,17 +16,21 @@ from pathlib import Path
 
 from mio_taskhub.update.apply import default_runtime_path
 
-_EXIT_CALLBACK: Callable[[], None] | None = None
+
+class _ExitCallbackState:
+    callback: Callable[[], None] | None = None
+
+
+_exit_callback_state = _ExitCallbackState()
 
 
 def set_exit_callback(cb: Callable[[], None] | None) -> None:
     """由 hub 启动器注册：请求进程优雅退出（如 uvicorn server.should_exit=True）。"""
-    global _EXIT_CALLBACK
-    _EXIT_CALLBACK = cb
+    _exit_callback_state.callback = cb
 
 
 def _request_exit() -> None:
-    cb = _EXIT_CALLBACK
+    cb = _exit_callback_state.callback
     if cb is None:
         return
     with contextlib.suppress(Exception):

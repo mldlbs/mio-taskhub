@@ -25,7 +25,8 @@ def test_run_heartbeat_refreshes_agent():
         a = s.get(Agent, "hb-refresh-agent")
         a.status = AgentStatus.OFFLINE
         a.last_heartbeat = datetime.now(timezone.utc) - timedelta(hours=1)
-        s.add(a); s.commit()
+        s.add(a)
+        s.commit()
     # run 心跳
     hb = client.post(f"/api/v1/runs/{rid}/heartbeat",
                      params={"agent": "hb-refresh-agent"}, json={"progress": 30})

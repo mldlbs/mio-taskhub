@@ -108,7 +108,7 @@ def test_record_writes_to_jsonl(_tmp_store):
     })
     assert os.path.exists(_tmp_store)
     with open(_tmp_store, encoding="utf-8") as f:
-        lines = [l.strip() for l in f if l.strip()]
+        lines = [line.strip() for line in f if line.strip()]
     assert len(lines) >= 1
     item = json.loads(lines[-1])
     assert item["type"] == "entity"
@@ -154,7 +154,7 @@ def test_observer_ingest_writes_jsonl(_tmp_store):
         "trace_id": "trace-1", "event_type": "test", "payload": {}, "outcome": "ok"
     })
     with open(_tmp_store, encoding="utf-8") as f:
-        lines = [l.strip() for l in f if l.strip()]
+        lines = [line.strip() for line in f if line.strip()]
     assert len(lines) >= 1
     item = json.loads(lines[-1])
     assert item["entityType"] == "trace"

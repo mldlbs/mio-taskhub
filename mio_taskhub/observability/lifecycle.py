@@ -29,7 +29,7 @@ _SAFE_RUN_ID = re.compile(r"[^A-Za-z0-9_.-]")
 _QUEUE_MAX = 1000
 _queue: queue.Queue[dict | None] = queue.Queue(maxsize=_QUEUE_MAX)
 _worker_lock = threading.Lock()
-_worker_started = False
+_worker_state = {"started": False}
 
 # run_id -> 最近已探测的 pid（pid 未变化不重复探测；hub 重启后自然复测一次）
 _probe_gate_lock = threading.Lock()
@@ -114,13 +114,12 @@ def flush(timeout: float = 5.0) -> bool:
 # ── internals ──────────────────────────────────────────────────────────
 
 def _ensure_worker():
-    global _worker_started
     with _worker_lock:
-        if _worker_started:
+        if _worker_state["started"]:
             return
         threading.Thread(target=_worker, daemon=True,
                          name="lifecycle-writer").start()
-        _worker_started = True
+        _worker_state["started"] = True
 
 
 def _worker():

@@ -34,7 +34,8 @@ def test_broadcast_task_event_publishes():
     from mio_taskhub.events import broadcast_for_event, emit_event
     with Session(engine) as s:
         ev = emit_event(s, type="task_created", entity="task", entity_id="abc123")
-        s.add(ev); s.commit()
+        s.add(ev)
+        s.commit()
         broadcast_for_event(ev)
     assert sent and sent[0]["type"] == "task_update"
     assert sent[0]["event"]["entity_id"] == "abc123"

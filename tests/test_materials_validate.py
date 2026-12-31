@@ -98,7 +98,10 @@ def test_drift_detects_add_remove_kind_and_status(tmp_path):
     _add(cb, "m1", "result", "Q1", source="run.result", fp="f1")
     _add(cb, "m3", "result", "Q3", status="quarantine", source="run.result", fp="f3")
     _add(cb, "m4", "signal", "Q4", source="hn", fp="f4")
-    ca.commit(); cb.commit(); ca.close(); cb.close()
+    ca.commit()
+    cb.commit()
+    ca.close()
+    cb.close()
 
     report = compare(a, b)
     assert report["counts"]["removed"] == 1

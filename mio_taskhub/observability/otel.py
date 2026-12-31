@@ -14,14 +14,16 @@ from opentelemetry.sdk.trace import TracerProvider
 logger = logging.getLogger("mio_taskhub.observability.otel")
 
 # Global tracer provider
-_tracer_provider: trace.TracerProvider | None = None
-_meter_provider = None
+class _OtelState:
+    tracer_provider: TracerProvider | None = None
+    meter_provider: MeterProvider | None = None
+
+
+_otel_state = _OtelState()
 
 
 def init_otel(service_name: str = "mio-taskhub", service_version: str = "0.9.1") -> None:
     """Initialize OpenTelemetry tracing and metrics."""
-    global _tracer_provider, _meter_provider
-
     # Resource identification
     resource = Resource.create({
         SERVICE_NAME: service_name,
@@ -29,13 +31,13 @@ def init_otel(service_name: str = "mio-taskhub", service_version: str = "0.9.1")
     })
 
     # Tracer provider
-    _tracer_provider = TracerProvider(resource=resource)
-    trace.set_tracer_provider(_tracer_provider)
+    _otel_state.tracer_provider = TracerProvider(resource=resource)
+    trace.set_tracer_provider(_otel_state.tracer_provider)
 
     # Prometheus metrics reader
     prometheus_reader = PrometheusMetricReader()
-    _meter_provider = MeterProvider(resource=resource, metric_readers=[prometheus_reader])
-    set_meter_provider(_meter_provider)
+    _otel_state.meter_provider = MeterProvider(resource=resource, metric_readers=[prometheus_reader])
+    set_meter_provider(_otel_state.meter_provider)
 
     logger.info("OpenTelemetry initialized: service=%s version=%s", service_name, service_version)
 
@@ -65,14 +67,14 @@ def get_tracer(name: str = "mio_taskhub"):
 
 def get_meter(name: str = "mio_taskhub"):
     """Get a meter instance."""
-    return _meter_provider.get_meter(name) if _meter_provider else None
+    meter_provider = _otel_state.meter_provider
+    return meter_provider.get_meter(name) if meter_provider else None
 
 
 def shutdown_otel() -> None:
     """Shutdown OpenTelemetry providers."""
-    global _tracer_provider, _meter_provider
-    if _tracer_provider:
-        _tracer_provider.shutdown()
-    if _meter_provider:
-        _meter_provider.shutdown()
+    if _otel_state.tracer_provider:
+        _otel_state.tracer_provider.shutdown()
+    if _otel_state.meter_provider:
+        _otel_state.meter_provider.shutdown()
     logger.info("OpenTelemetry shutdown complete")

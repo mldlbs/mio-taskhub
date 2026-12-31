@@ -254,8 +254,10 @@ def test_patch_assumption_concurrent_no_lost_update():
 
     t1 = threading.Thread(target=worker, args=("h1", "validated"))
     t2 = threading.Thread(target=worker, args=("h2", "rejected"))
-    t1.start(); t2.start()
-    t1.join(); t2.join()
+    t1.start()
+    t2.start()
+    t1.join()
+    t2.join()
     assert errors == [], f"并发回写不应报错: {errors}"
 
     with Session(engine) as s:

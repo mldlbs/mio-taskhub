@@ -12,7 +12,8 @@ def _mk(title, dur, priority=0, depends_on=None, state="queued"):
         from mio_taskhub.models import Task, TaskState
         t = Task(title=title, description="", est_duration_min=dur, priority=priority,
                  depends_on=depends_on, state=TaskState(state))
-        s.add(t); s.commit()
+        s.add(t)
+        s.commit()
         return t.id
 
 def test_night_plan_returns_scheduled_items():

@@ -68,7 +68,7 @@ def _load_material(base: Path, date: str) -> dict:
         raw = p.read_text(encoding="utf-8", errors="replace")
         r = json.loads(raw[:_MAX_OBS_READ])
     except Exception as e:
-        raise HTTPException(502, f"观测数据损坏: {e}")
+        raise HTTPException(502, f"观测数据损坏: {e}") from e
     items = r.get("observations") or []
     out = {}
     for source in ("github-trending", "hackernews"):
@@ -99,9 +99,9 @@ def _call_llm(system: str, user: str) -> dict:
         resp = urllib.request.urlopen(req, timeout=_TIMEOUT_S)  # noqa: S310
         payload = json.load(resp)
     except urllib.error.HTTPError as e:
-        raise HTTPException(502, f"LLM 调用失败: HTTP {e.code} {e.read().decode()[:200]}")
+        raise HTTPException(502, f"LLM 调用失败: HTTP {e.code} {e.read().decode()[:200]}") from e
     except Exception as e:
-        raise HTTPException(502, f"LLM 调用失败: {e}")
+        raise HTTPException(502, f"LLM 调用失败: {e}") from e
     duration = round(time.time() - t0, 1)
     content = ((payload.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
     if not content.strip():
@@ -115,7 +115,7 @@ def _call_llm(system: str, user: str) -> dict:
     try:
         return json.loads(text.strip()), duration
     except Exception:
-        raise HTTPException(502, f"LLM 输出不可解析 JSON（{duration}s）: {content[:200]}")
+        raise HTTPException(502, f"LLM 输出不可解析 JSON（{duration}s）: {content[:200]}") from None
 
 
 def _archive_dir() -> Path:
@@ -164,8 +164,8 @@ def list_value_discovery():
     archive = _archive_dir() / "runs.jsonl"
     runs: list[dict] = []
     if archive.is_file():
-        for line in archive.read_text(encoding="utf-8", errors="replace").splitlines():
-            line = line.strip()
+        for raw_line in archive.read_text(encoding="utf-8", errors="replace").splitlines():
+            line = raw_line.strip()
             if not line:
                 continue
             try:

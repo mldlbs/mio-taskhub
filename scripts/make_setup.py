@@ -1,3 +1,4 @@
+# ruff: noqa: E402
 """把 payload zip **合并进** `mio-taskhub-setup.exe` → 单文件安装包。
 
 **为什么合并**：真实世界的安装器（NSIS / Inno Setup）都是**单文件**

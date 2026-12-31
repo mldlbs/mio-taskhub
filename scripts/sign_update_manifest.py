@@ -1,3 +1,4 @@
+# ruff: noqa: E402
 """Sign dist/latest.json with the updater Ed25519 key.
 
 Key file: base64 raw 32-byte seed (default ~/.mio_taskhub/update-signing.key).
