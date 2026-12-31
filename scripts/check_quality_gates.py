@@ -10,8 +10,8 @@
      行内 noqa 仅标注存量；本扫描带 --ignore-noqa，新增豁免也不能绕过棘轮。
   2. cycles：AST 扫描 mio_taskhub 包的 import 环（含函数内延迟导入与相对导入），
      按规范化模块对与基线比较。
-  3. types：仅对相对 merge-base 新增的 .py 文件跑 mypy（--follow-imports=skip），
-     存量文件不查（480 处历史错误不翻旧账）。
+  3. types：对 mio_taskhub 全包跑 mypy（默认导入跟踪，--ignore-missing-imports），
+     仅统计 9 类类型安全硬伤；存量按「文件+错误码+消息」指纹固化为基线，只拦新增。
 
 用法：
   python scripts/check_quality_gates.py                    # CI 门禁
@@ -161,45 +161,38 @@ def scan_cycles() -> set[str]:
     return cycles
 
 
-def new_python_files() -> list[str]:
-    """相对 merge-base 新增的 .py 文件；无 git 或无法判定则返回空。"""
-    def run(args: list[str]) -> str:
-        p = subprocess.run(args, cwd=ROOT, capture_output=True, text=True,  # noqa: S603
-                           encoding="utf-8", errors="replace")
-        return p.stdout.strip() if p.returncode == 0 else ""
-
-    head = run(["git", "rev-parse", "HEAD"])
-    base = run(["git", "merge-base", "HEAD", "origin/main"]) or run(["git", "rev-parse", "HEAD~1"])
-    # CI 在 main 上干净 checkout 时 merge-base == HEAD，diff-filter=A 恒为空，
-    # 新增 .py 文件类型检查会被跳过；此时回退到 HEAD~1 检查本次提交。
-    if base == head:
-        base = run(["git", "rev-parse", "HEAD~1"])
-    if not base:
-        return []
-    diff = run(["git", "diff", "--name-only", "--diff-filter=A", f"{base}...HEAD", "--", "*.py"])
-    untracked = run(["git", "ls-files", "--others", "--exclude-standard", "--", "*.py"])
-    out = {x for x in (diff + "\n" + untracked).splitlines() if x.endswith(".py")}
-    return sorted(out)
+def _mypy_python() -> str:
+    """优先用项目 .venv 的 python，其次当前解释器。"""
+    local = ROOT / ".venv/Scripts/python.exe"
+    return str(local) if local.exists() else sys.executable
 
 
-def scan_types(files: list[str]) -> tuple[list[str], str | None]:
-    """对新文件跑 mypy，返回 (硬伤错误行, 工具不可用原因)。"""
-    if not files:
-        return [], None
-    exe = sys.executable  # CI 用系统 python；本地用 .venv/Scripts/python.exe
-    cmd = [exe, "-m", "mypy",
-           "--ignore-missing-imports", "--follow-imports=skip", "--no-error-summary", *files]
+def scan_types() -> tuple[Counter, str | None]:
+    """对 mio_taskhub 全包跑 mypy，返回 (硬伤指纹计数, 工具不可用原因)。
+
+    使用默认导入跟踪：--follow-imports=skip 会让 SQLModel 的 table=True
+    全部报成 unexpected keyword argument。指纹去掉行号，避免插删行误判。
+    """
+    exe = _mypy_python()
+    cmd = [exe, "-m", "mypy", "--ignore-missing-imports", "--no-error-summary", "mio_taskhub"]
     proc = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True,  # noqa: S603
                           encoding="utf-8", errors="replace")
     if "No module named mypy" in proc.stderr or (proc.returncode == 1 and not proc.stdout.strip()):
-        return [], "mypy 未安装：请 pip install -e '.[dev]'"
-    errs = []
+        return Counter(), "mypy 未安装：请 pip install -e '.[dev]'"
+    counts: Counter = Counter()
     for line in proc.stdout.splitlines():
         if ": error:" not in line:
             continue
-        if any(f"[{code}]" in line for code in TYPE_HARD_ERRORS):
-            errs.append(line.strip())
-    return errs, None
+        code = next((c for c in TYPE_HARD_ERRORS if f"[{c}]" in line), None)
+        if code is None:
+            continue
+        path, _, rest = line.partition(": error:")
+        file_part = path.split(":")[0].replace("\\", "/")
+        msg = rest.strip()
+        if msg.endswith(f"[{code}]"):
+            msg = msg[: -len(f"[{code}]")].strip()
+        counts[f"{file_part}|{code}|{msg}"] += 1
+    return counts, None
 
 
 def _check_security(base: dict, sec_counts: Counter, sec_pos: dict[str, list[str]], verbose: bool) -> bool:
@@ -231,17 +224,20 @@ def _check_cycles(base: dict, cyc: set[str]) -> bool:
     return bool(added)
 
 
-def _check_types(new_files: list[str], errs: list[str], tool_error: str | None, verbose: bool) -> bool:
-    """新增文件类型硬伤检查，返回是否失败。"""
-    print(f"[types] 新增 .py 文件 {len(new_files)} 个")
-    if new_files and verbose:
-        for f in new_files:
-            print(f"      {f}")
-    failed = bool(tool_error or errs)
+def _check_types(base: dict, counts: Counter, tool_error: str | None, verbose: bool) -> bool:
+    """类型硬伤指纹棘轮，返回是否失败。"""
+    base_counts = Counter(base.get("types_baseline", []))
+    added = counts - base_counts
+    print(f"[types] 硬伤 {sum(counts.values())} 处，基线 {sum(base_counts.values())} 处")
+    failed = bool(tool_error or added)
     if tool_error:
         print(f"  ✗ {tool_error}")
-    for line in errs[:20]:
-        print(f"  ✗ {line}")
+    for key, n in sorted(added.items()):
+        file_part, code, msg = key.split("|", 2)
+        print(f"  ✗ 新增 {n} 处 {file_part} [{code}] {msg}")
+    if verbose:
+        for key, n in sorted((base_counts - counts).items()):
+            print(f"  ✓ 减少 {n} 处 {key}")
     return failed
 
 
@@ -254,15 +250,14 @@ def main() -> int:
 
     sec_counts, sec_pos = scan_security()
     cyc = scan_cycles()
-    new_files = new_python_files()
-    type_errs, type_tool_error = scan_types(new_files)
+    type_counts, type_tool_error = scan_types()
 
     # 位置快照用于精确显示新增点（计数切片依赖 ruff 输出顺序，不可靠）。
     current = {
         "security": dict(sorted(sec_counts.items())),
         "security_positions": {k: sorted(v) for k, v in sec_pos.items()},
         "cycles": sorted(cyc),
-        "types_new_files": new_files,
+        "types_baseline": sorted(type_counts.elements()),
     }
 
     if args.write_baseline:
@@ -270,6 +265,7 @@ def main() -> int:
         print(f"基线已写入 {BASELINE.relative_to(ROOT).as_posix()}")
         print(f"  security: {dict(sec_counts)}（合计 {sum(sec_counts.values())}）")
         print(f"  cycles: {len(cyc)} 对")
+        print(f"  types: {sum(type_counts.values())} 处")
         return 0
 
     if not BASELINE.exists():
@@ -284,7 +280,7 @@ def main() -> int:
     if args.only in (None, "cycles"):
         failed |= _check_cycles(base, cyc)
     if args.only in (None, "types"):
-        failed |= _check_types(new_files, type_errs, type_tool_error, args.verbose)
+        failed |= _check_types(base, type_counts, type_tool_error, args.verbose)
 
     if failed:
         print("\n质量门禁未通过：新增违规被拒绝；确需保留请先清理或更新基线（--write-baseline）。")
