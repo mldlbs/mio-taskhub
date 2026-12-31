@@ -334,7 +334,7 @@ export default function DocPanel({ task, onClose }) {
     w.print()
   }
 
-  const all = docs || []
+  const all = useMemo(() => docs || [], [docs])
   const q = query.trim().toLowerCase()
   const filtered = q ? all.filter(d => d.name.toLowerCase().includes(q) || d.rel_path.toLowerCase().includes(q)) : all
 

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 
 /** 素材面板 v2 · 日刊流（task 164e9081，2026-10-12 设计稿确认）。
@@ -330,15 +330,15 @@ export default function MaterialPanelView() {
   const [days, setDays] = useState(7)
   const [vdOpen, setVdOpen] = useState(false)
 
-  async function load(d = days) {
+  const load = useCallback(async (d) => {
     try {
       setData(await api.mioMaterialPanel(d))
       setErr(null)
     } catch (e) {
       setErr(e?.message || String(e))
     }
-  }
-  useEffect(() => { load(days) }, [days])
+  }, [])
+  useEffect(() => { load(days) }, [days, load])
 
   const dayList = useMemo(() => {
     if (!data) return []

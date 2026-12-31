@@ -257,13 +257,16 @@ export default function TaskDetail({ task, tasks, onClose, onCancel, _onMove, on
     return () => { clearInterval(timer); window.removeEventListener('focus', tick) }
   }, [task?.id])
 
-  // 有数据时自动选到最相关的 Tab
+  // 有数据时自动选到最相关的 Tab（每个 task.id 只选一次，避免轮询刷新覆盖用户手选）
+  const autoTabTaskRef = useRef(task)
+  autoTabTaskRef.current = task
   useEffect(() => {
-    if (!task?.id) return
-    const hasSub = (task.subtasks || []).length > 0
-    const hasDisc = (task.discussions || []).length > 0
-    const hasDeps = (task.depends_on || []).length > 0
-    const hasPart = (task.labels || []).some(l => String(l).startsWith('part-of:'))
+    const current = autoTabTaskRef.current
+    if (!current?.id) return
+    const hasSub = (current.subtasks || []).length > 0
+    const hasDisc = (current.discussions || []).length > 0
+    const hasDeps = (current.depends_on || []).length > 0
+    const hasPart = (current.labels || []).some(l => String(l).startsWith('part-of:'))
     if (hasPart) setTab('workstream')
     else if (hasDisc) setTab('disc')
     else if (hasSub) setTab('subtasks')

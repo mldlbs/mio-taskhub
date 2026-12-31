@@ -98,7 +98,7 @@ function IdeaSearch({ ideas: initialIdeas, onSelect, onRefresh: _onRefresh }) {
       }
       load()
     }
-  }, [initialIdeas])
+  }, [initialIdeas, query])
 
   const toggleFilter = (key, value) => {
     setFilters(prev => {

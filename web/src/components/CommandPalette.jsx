@@ -92,7 +92,7 @@ export default function CommandPalette({ open, onClose, onNavigate, tasks = [] }
       e.preventDefault()
       execute(results[selected])
     }
-  }, [results, selected, execute, onClose])
+  }, [results, selected, execute])
 
   // Scroll selected into view
   useEffect(() => {

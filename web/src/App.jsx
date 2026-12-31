@@ -214,6 +214,11 @@ function AppMain() {
 
   const dismissToast = useCallback((id) => setToasts(prev => prev.filter(t => t.id !== id)), [])
 
+  // 阶段推进对话框：toast 里显示任务标题而非裸 ID；WS 回调是长生命周期闭包，用 ref 取最新列表
+  const tasksRef = useRef([])
+  useEffect(() => { tasksRef.current = allTasks }, [allTasks])
+  const titleOf = useCallback((id) => tasksRef.current.find(t => t.id === id)?.title || id, [])
+
   useEffect(() => {
     loadTasks()
     loadIdeas()
@@ -310,7 +315,7 @@ function AppMain() {
       clearInterval(tickId)
       if (socket) socket.close()
     }
-  }, [loadTasks, loadIdeas])
+  }, [loadTasks, loadIdeas, addToast, titleOf])
 
   const createTask = async (payload) => {
     try {
@@ -368,7 +373,7 @@ function AppMain() {
 
   // 返回 { ok, message }：让调用方（如阶段推进对话框）能把错误显示在浮层内部，
   // 而不是只落到 App 层 ErrorBar（会被浮层遮罩盖住，用户看到「点了没反应」）。
-  const advanceStage = async (id, body) => {
+  const advanceStage = useCallback(async (id, body) => {
     try {
       await api.advanceStage(id, body)
       loadTasks()
@@ -378,7 +383,7 @@ function AppMain() {
       setError(message)
       return { ok: false, message }
     }
-  }
+  }, [loadTasks])
 
   const _moveToStage = async (id, body) => {
     try { await api.moveToStage(id, body); loadTasks() }
@@ -386,11 +391,6 @@ function AppMain() {
   }
 
   // 阶段推进对话框：替代 window.prompt（Phase 2 C-4）
-  // toast 里显示任务标题而非裸 ID；WS 回调是长生命周期闭包，用 ref 取最新列表
-  const tasksRef = useRef([])
-  useEffect(() => { tasksRef.current = allTasks }, [allTasks])
-  const titleOf = useCallback((id) => tasksRef.current.find(t => t.id === id)?.title || id, [])
-
   const confirmAdvance = useCallback(async (val, mode) => {
     const d = advanceDlg
     if (!d) return

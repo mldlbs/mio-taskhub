@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { prio, fmtDur } from '../constants'
 import { computeCPM } from '../cpm'
 
@@ -180,7 +180,7 @@ export default function TopoView({ tasks, onOpen }) {
   }, [activeId, detailTasks])
 
   // 连线测量
-  const measure = () => {
+  const measure = useCallback(() => {
     const wrap = wrapRef.current
     if (!wrap) return
     const base = wrap.getBoundingClientRect()
@@ -204,9 +204,9 @@ export default function TopoView({ tasks, onOpen }) {
       })
     })
     setEdges(es)
-  }
+  }, [detailTasks])
 
-  useLayoutEffect(() => { measure() }, [detailTasks, showAll])
+  useLayoutEffect(() => { measure() }, [measure, showAll])
   useEffect(() => {
     const wrap = wrapRef.current
     if (!wrap) return undefined
@@ -221,14 +221,15 @@ export default function TopoView({ tasks, onOpen }) {
       if (ro) ro.disconnect()
       window.removeEventListener('resize', onWin)
     }
-  }, [detailTasks])
+  }, [measure])
 
   // 聚焦后滚动到该节点
+  const activeKey = active && active.key
   useEffect(() => {
     if (!focusId) return
     const el = nodeRefs.current.get(focusId)
     if (el && el.scrollIntoView) el.scrollIntoView({ block: 'center', behavior: 'smooth' })
-  }, [focusId, active && active.key])
+  }, [focusId, activeKey])
 
   const critChain = useMemo(() => {
     const p = (cpm.allCriticalPaths || [])[0] || []
