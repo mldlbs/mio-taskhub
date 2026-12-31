@@ -13,6 +13,7 @@ import json
 import os
 import sys
 import time
+from typing import Any
 from urllib.parse import quote
 
 import httpx
@@ -296,7 +297,7 @@ async def taskhub_heartbeat(
     checkpoint: str | None = Field(default=None, description="阶段检查点描述", max_length=500),
     run_token: str | None = Field(default=None, description="per-run 凭据（claim 响应返回的 run_token），经 X-Run-Token 头携带"),
 ) -> str:
-    body = {"progress": progress, "pid": os.getpid()}
+    body: dict[str, Any] = {"progress": progress, "pid": os.getpid()}
     if checkpoint is not None:
         body["checkpoint"] = checkpoint
     extra = {"X-Run-Token": run_token} if run_token else None
@@ -323,7 +324,7 @@ async def taskhub_submit_result(
     evidence: dict | None = Field(default=None, description="完成证据：verification.commands/tests/artifacts"),
     run_token: str | None = Field(default=None, description="per-run 凭据（claim 响应返回的 run_token），经 X-Run-Token 头携带"),
 ) -> str:
-    body = {"success": success, "result": result}
+    body: dict[str, Any] = {"success": success, "result": result}
     if exit_code is not None:
         body["exit_code"] = exit_code
     if evidence is not None:
@@ -477,7 +478,7 @@ async def taskhub_write_document(
     mode: str | None = Field(default=None, description="overwrite（默认，整篇替换）或 append（追加到末尾，适合 changelog/审查记录）"),
     overwrite: bool | None = Field(default=None, description="仅 overwrite 模式生效：传 false 且文件已存在时返回 409，避免误覆盖"),
 ) -> str:
-    body = {"content": content}
+    body: dict[str, Any] = {"content": content}
     if path is not None:
         body["path"] = path
     if mode is not None:
@@ -493,7 +494,7 @@ async def taskhub_scaffold_docs(
     kinds: list[str] | None = Field(default=None, description="只生成链内子集，缺省全部 7 份（requirement/architecture/spec/data-model/api/test/runbook）"),
     overwrite: bool | None = Field(default=None, description="默认 false：已存在的文件跳过不覆盖；true 时重置为模板（慎用）"),
 ) -> str:
-    body = {}
+    body: dict[str, Any] = {}
     if kinds is not None:
         body["kinds"] = kinds
     if overwrite is not None:
@@ -508,7 +509,7 @@ async def taskhub_set_doc_status(
     state: str = Field(description="目标状态，如 approved / review / accepted / superseded / done / passed / failed / released / resolved / closed"),
     note: str | None = Field(default=None, description="备注，如 ADR superseded 时的替代决策编号"),
 ) -> str:
-    body = {"state": state}
+    body: dict[str, Any] = {"state": state}
     if note is not None:
         body["note"] = note
     return _fmt(await _request("POST", f"/tasks/{task_id}/doc/{kind}/status", body=body))
@@ -552,7 +553,7 @@ async def taskhub_create_task(
     plan_path: str | None = Field(default=None, description="实现计划路径（等价于 doc_paths['plan']）"),
     complexity: str | None = Field(default=None, description="复杂度声明 S/M/L；仅作提示，不自动拆分"),
 ) -> str:
-    body = {k: v for k, v in {
+    body: dict[str, Any] = {k: v for k, v in {
         "title": title, "description": description, "target_agent_type": target_agent_type,
         "fallback_after": fallback_after, "priority": priority, "est_duration_min": est_duration_min,
         "depends_on": depends_on, "max_retries": max_retries, "acceptance_criteria": acceptance_criteria,
@@ -596,7 +597,7 @@ async def taskhub_update_task(
     spec_path: str | None = Field(default=None, description="设计文档路径（等价于 doc_paths['spec']，传空字符串清除）"),
     plan_path: str | None = Field(default=None, description="实现计划路径（等价于 doc_paths['plan']，传空字符串清除）"),
 ) -> str:
-    body = {k: v for k, v in {
+    body: dict[str, Any] = {k: v for k, v in {
         "title": title, "description": description, "acceptance_criteria": acceptance_criteria,
         "due_at": due_at, "labels": labels, "project": project,
         "fallback_after": fallback_after,
@@ -623,7 +624,7 @@ async def taskhub_update_subtask(
     title: str | None = Field(default=None, description="标题"),
     order: int | None = Field(default=None, description="排序号"),
 ) -> str:
-    body = {k: v for k, v in {"title": title, "order": order, "status": status}.items() if v is not None}
+    body: dict[str, Any] = {k: v for k, v in {"title": title, "order": order, "status": status}.items() if v is not None}
     return _fmt(await _request("PATCH", f"/tasks/{task_id}/subtasks/{subtask_id}", body=body))
 
 
@@ -669,7 +670,7 @@ async def taskhub_add_discussion(
     stage: str = Field(default="brainstorming", description="讨论发生的研发阶段：brainstorming/design/planning/review/..."),
     messages: list | None = Field(default=None, description="消息列表：[{author, role, content}]"),
 ) -> str:
-    body = {"topic": topic, "agent": agent, "summary": summary,
+    body: dict[str, Any] = {"topic": topic, "agent": agent, "summary": summary,
             "conclusions": conclusions, "stage": stage, "messages": messages or []}
     return _fmt(await _request("POST", f"/tasks/{task_id}/discussions", body=body))
 
@@ -685,7 +686,7 @@ async def taskhub_advance_stage(
     force: bool = Field(default=False, description="跳过文档生命周期门控（契约/文档未达 required 状态也强行推进），会留痕"),
     evidence: dict | None = Field(default=None, description="完成证据（进 done 时使用）"),
 ) -> str:
-    body = {"target_stage": target_stage}
+    body: dict[str, Any] = {"target_stage": target_stage}
     if spec_path is not None:
         body["spec_path"] = spec_path
     if plan_path is not None:
@@ -711,7 +712,7 @@ async def taskhub_move_to_stage(
     doc_paths: dict | None = Field(default=None, description="文档路径映射（kind -> 路径），可与 spec_path/plan_path 混用"),
     force: bool = Field(default=False, description="跳过文档生命周期门控（契约/文档未达 required 状态也强行跳转），会留痕"),
 ) -> str:
-    body = {"target_stage": target_stage}
+    body: dict[str, Any] = {"target_stage": target_stage}
     if spec_path is not None:
         body["spec_path"] = spec_path
     if plan_path is not None:
@@ -774,7 +775,7 @@ async def taskhub_update_idea(
 ) -> str:
     if status is not None:
         return _fmt(await _request("POST", f"/ideas/{idea_id}/status", body={"status": status}))
-    body = {}
+    body: dict[str, Any] = {}
     if title is not None:
         body["title"] = title
     if description is not None:
@@ -798,7 +799,7 @@ async def taskhub_open_discussion(
     mode: str = Field(default="free", description="讨论模式：free=自由讨论 / review=结构化评审（roles 必填）"),
     roles: list[str] | None = Field(default=None, description="评审视角标签，如 [\"产品\",\"技术\",\"红队\"]（mode=review 时必填）"),
 ) -> str:
-    body = {"topic": topic, "idea_id": idea_id, "task_id": task_id,
+    body: dict[str, Any] = {"topic": topic, "idea_id": idea_id, "task_id": task_id,
             "agent": agent, "stage": stage, "mode": mode}
     if roles is not None:
         body["roles"] = roles
@@ -827,7 +828,7 @@ async def taskhub_reply_discussion(
     role: str = Field(default="agent", description="角色：user/agent/ask"),
     author: str = Field(default="", description="发言人", max_length=64),
 ) -> str:
-    body = {"content": content, "role": role, "author": author}
+    body: dict[str, Any] = {"content": content, "role": role, "author": author}
     return _fmt(await _request("POST", f"/discussions/{discussion_id}/messages", body=body))
 
 
@@ -838,7 +839,7 @@ async def taskhub_close_discussion(
     summary: str = Field(default="", description="讨论摘要"),
     review: dict | None = Field(default=None, description="结构化评审结果（mode=review 必填）：{risks:[...], divergences:'...', suggestions:'...', decisions:[...], action_items:[{id,owner,action,due,status,task_id}]}"),
 ) -> str:
-    body = {"conclusions": conclusions, "summary": summary}
+    body: dict[str, Any] = {"conclusions": conclusions, "summary": summary}
     if review is not None:
         body["review"] = review
     return _fmt(await _request("POST", f"/discussions/{discussion_id}/close", body=body))
@@ -857,7 +858,7 @@ async def taskhub_breakdown_idea(
     idea_id: str = Field(description="想法唯一标识", min_length=1),
     tasks: list = Field(description="任务列表，每项含 title/ref/depends_on/priority 等字段"),
 ) -> str:
-    body = {"tasks": tasks}
+    body: dict[str, Any] = {"tasks": tasks}
     return _fmt(await _request("POST", f"/ideas/{idea_id}/breakdown", body=body))
 
 
@@ -890,7 +891,7 @@ async def taskhub_submit_review(
     recommend: str = Field(description="评审结论：nothing/ferment/form/archive（hub 只推进当前状态下一档）"),
     reasoning: str = Field(default="", description="评审依据/决策摘要"),
 ) -> str:
-    body = {"recommend": recommend, "reasoning": reasoning, "actor": "agent"}
+    body: dict[str, Any] = {"recommend": recommend, "reasoning": reasoning, "actor": "agent"}
     return _fmt(await _request("POST", f"/ideas/{idea_id}/review", body=body))
 
 
@@ -913,7 +914,7 @@ async def taskhub_force_generate(
     job_id: str = Field(default="1271eac5", description="定时任务 id"),
     reason: str = Field(default="", description="强制生成理由（审计留痕）"),
 ) -> str:
-    body = {"reason": reason} if reason else {}
+    body: dict[str, Any] = {"reason": reason} if reason else {}
     return _fmt(await _request("POST", f"/ideas/gate/force-generate?job_id={job_id}", body=body))
 
 
@@ -931,7 +932,7 @@ async def taskhub_triage_idea(
     action: str = Field(description="动作：promote|archive|defer"),
     actor: str = Field(default="user", description="操作者"),
 ) -> str:
-    body = {"action": action, "actor": actor}
+    body: dict[str, Any] = {"action": action, "actor": actor}
     return _fmt(await _request("POST", f"/ideas/{idea_id}/triage", body=body))
 
 
@@ -941,7 +942,7 @@ async def taskhub_batch_triage(
     action: str = Field(description="动作：promote|archive|defer"),
     actor: str = Field(default="user", description="操作者"),
 ) -> str:
-    body = {"idea_ids": idea_ids, "action": action, "actor": actor}
+    body: dict[str, Any] = {"idea_ids": idea_ids, "action": action, "actor": actor}
     return _fmt(await _request("POST", "/ideas/batch-triage", body=body))
 
 
@@ -955,7 +956,7 @@ async def taskhub_log_deviation(
     proposed_fix: str | None = Field(default=None, description="建议修复"),
     requires_user_decision: bool = Field(default=False, description="是否需要用户决策"),
 ) -> str:
-    body = {"description": description, "severity": severity,
+    body: dict[str, Any] = {"description": description, "severity": severity,
             "requires_user_decision": requires_user_decision}
     if spec_ref is not None:
         body["spec_ref"] = spec_ref
@@ -975,7 +976,7 @@ async def taskhub_resolve_deviation(
     decision_ref: str | None = Field(default=None, description="决策引用，如 discussion:abc"),
     decided_by: str | None = Field(default=None, description="决策人"),
 ) -> str:
-    body = {"status": status}
+    body: dict[str, Any] = {"status": status}
     if resolution is not None:
         body["resolution"] = resolution
     if decision_ref is not None:
@@ -993,7 +994,7 @@ async def taskhub_confirm_high_risk(
     note: str | None = Field(default=None, description="确认备注"),
     scope: str = Field(default="high_risk", description="确认范围"),
 ) -> str:
-    body = {"confirmed_by": confirmed_by, "scope": scope}
+    body: dict[str, Any] = {"confirmed_by": confirmed_by, "scope": scope}
     if note is not None:
         body["note"] = note
     return _fmt(await _request("POST", f"/tasks/{task_id}/confirm", body=body))

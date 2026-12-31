@@ -7,7 +7,7 @@ from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import update as sa_update
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 
 from mio_taskhub.db import get_session
 from mio_taskhub.events import emit_event
@@ -224,7 +224,7 @@ def _is_system_timeout_failure(db, task) -> bool:
     last = db.exec(
         select(TaskEvent)
         .where(TaskEvent.task_id == task.id)
-        .order_by(TaskEvent.created_at.desc())
+        .order_by(col(TaskEvent.created_at).desc())
     ).first()
     if last is None:
         return False
@@ -237,7 +237,8 @@ def _is_system_timeout_failure(db, task) -> bool:
 
 @router.post("/{run_id}/heartbeat")
 def heartbeat(run_id: str, body: dict | None = None, agent: str | None = None,  # noqa: C901
-              request: Request = None, db: Session = Depends(get_session)):
+              request: Request = None,  # type: ignore[assignment]
+              db: Session = Depends(get_session)):
     body = body or {}
     run = db.get(Run, run_id)
     if not run:
@@ -278,7 +279,7 @@ def heartbeat(run_id: str, body: dict | None = None, agent: str | None = None,  
     # 杜绝「reaper 判超时回收」与「agent 正常开工」同时成功。
     res = db.exec(
         sa_update(Run)
-        .where(Run.id == run.id, Run.state != RunState.FINISHED)
+        .where(col(Run.id) == run.id, col(Run.state) != RunState.FINISHED)
         .values(state=RunState.RUNNING, last_heartbeat=_now())
     )
     if res.rowcount != 1:
@@ -315,13 +316,13 @@ def heartbeat(run_id: str, body: dict | None = None, agent: str | None = None,  
             record as lc_record,
         )
         if first_heartbeat:
-            lc_record(TYPE_AGENT_READY, run.id, {
+            lc_record(TYPE_AGENT_READY, run.id or run_id, {
                 "task_id": run.task_id, "agent_id": run.agent_name,
                 "attempt": run.attempt, "progress": run.progress,
             })
         _pid = body.get("pid")
         if isinstance(_pid, int) and 0 < _pid < 2 ** 22:
-            probe_process_alive(run.id, _pid)
+            probe_process_alive(run.id or run_id, _pid)
     except Exception:
         pass
     return {"id": run.id, "state": run.state.value, "progress": run.progress}
@@ -388,7 +389,8 @@ def run_diff_evidence(run_id: str, db: Session = Depends(get_session)):
 
 @router.post("/{run_id}/result")
 def submit_result(run_id: str, body: dict, agent: str | None = None,
-                  request: Request = None, db: Session = Depends(get_session)):
+                  request: Request = None,  # type: ignore[assignment]
+                  db: Session = Depends(get_session)):
     """提交 run 结果。
 
     2026-11-07 修复：此前无并发保护，两个并发提交都会读到 RUNNING、都过
@@ -430,7 +432,8 @@ def _submit_lock(run_id: str) -> threading.Lock:
 
 
 def _submit_result_impl(run_id: str, body: dict, agent: str | None = None,  # noqa: C901
-                        db: Session = None):
+                        db: Session | None = None):
+    assert db is not None, "db session is required"
     run = db.get(Run, run_id)
     if not run:
         raise HTTPException(404)
@@ -514,9 +517,10 @@ def _submit_result_impl(run_id: str, body: dict, agent: str | None = None,  # no
         enqueue_outcome(db, task, run, outcome, run.result or "", verification)
     except Exception:
         logger.warning("outcome enqueue failed (submit unaffected)", exc_info=True)
-    if task_state == "retrying":
+    if task_state == "retrying" and task is not None:
+        retry_at = task.retry_at.isoformat() if task.retry_at else None
         return {"id": run.id, "state": run.state.value, "result": run.result,
-                "task_state": task_state, "retry_at": task.retry_at.isoformat(),
+                "task_state": task_state, "retry_at": retry_at,
                 "backoff_seconds": payload.get("backoff_seconds")}
     return {"id": run.id, "state": run.state.value, "result": run.result, "task_state": task_state}
 

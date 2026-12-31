@@ -17,7 +17,7 @@ from .paths import (
 try:  # pragma: no cover —— 非 Windows 走 stub
     import winreg
 except ImportError:  # pragma: no cover
-    winreg = None
+    winreg = None  # type: ignore[assignment]
 
 
 def available() -> bool:

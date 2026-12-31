@@ -126,7 +126,7 @@ def compute_reuse_score(mem: dict, tags: list, ev: dict) -> int:
     score = 5 * int(ev.get("reuse") or 0) + 3 * int(ev.get("improved") or 0)
     if not is_observer:
         score += 3
-    score += KIND_WEIGHTS.get(mem.get("kind"), 0)
+    score += KIND_WEIGHTS.get(mem.get("kind") or "", 0)
     if any(t.lower() == LOG_TAG for t in tags):
         score -= 2
     if DECISION_WORDS_RE.search(str(mem.get("content") or "")):
@@ -174,7 +174,7 @@ def parse_mio(paths: dict, show_logs: bool) -> dict:
             continue
 
         name = "mio-" + str(m["id"])
-        etype = "log" if is_log else MIO_KIND_MAP.get(m.get("kind"), "note")
+        etype = "log" if is_log else MIO_KIND_MAP.get(m.get("kind") or "", "note")
         cleaned = clean_mio_content(m.get("content"))
         title = derive_mio_title(cleaned) or ("Mio " + (str(m.get("kind") or "note")))
         source = str(m.get("source") or "unknown")

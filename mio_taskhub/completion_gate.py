@@ -149,7 +149,8 @@ def _clean_str(value: Any, limit: int = 500) -> str:
 
 def normalize_evidence(raw: Any, task: Task) -> dict:
     data = raw if isinstance(raw, dict) else {}
-    ver = data.get("verification") if isinstance(data.get("verification"), dict) else {}
+    raw_ver = data.get("verification")
+    ver: dict[str, Any] = raw_ver if isinstance(raw_ver, dict) else {}
     commands = []
     for item in (ver.get("commands") or [])[:50]:
         if not isinstance(item, dict):
@@ -311,7 +312,8 @@ def _sha256_file(task: Task, rel_path: str) -> str:
 def contract_outputs_for(task: Task) -> dict:
     """从 context_package.contracts.outputs 计算当前产物指纹（FR-13）。"""
     pkg = _json_obj(getattr(task, "context_package", None))
-    contracts = pkg.get("contracts") if isinstance(pkg.get("contracts"), dict) else {}
+    raw_contracts = pkg.get("contracts")
+    contracts: dict[str, Any] = raw_contracts if isinstance(raw_contracts, dict) else {}
     out = {}
     for item in contracts.get("outputs") or []:
         if not isinstance(item, dict):
@@ -377,14 +379,15 @@ def _integration_issues(db: Session, task: Task) -> list[dict]:  # noqa: C901
         if source is None or not artifact:
             continue
         pkg = _json_obj(getattr(source, "context_package", None))
-        contracts = pkg.get("contracts") if isinstance(pkg.get("contracts"), dict) else {}
+        raw_contracts = pkg.get("contracts")
+        contracts: dict[str, Any] = raw_contracts if isinstance(raw_contracts, dict) else {}
         out = next((o for o in contracts.get("outputs") or []
                     if isinstance(o, dict) and str(o.get("artifact") or "") == artifact), None)
         if not out:
             continue
         path = str(out.get("path") or "")
-        stored = (child_runs[source.id].evidence or {}).get("contract_outputs", {}) \
-            if child_runs.get(source.id) and child_runs[source.id].evidence else {}
+        source_run = child_runs.get(source.id)
+        stored = (source_run.evidence or {}).get("contract_outputs", {}) if source_run and source_run.evidence else {}
         current = _sha256_file(source, path)
         if stored.get(artifact) and current and stored[artifact] != current \
                 and artifact not in waivers:
@@ -469,7 +472,7 @@ def check_done(db: Session, task: Task) -> list[dict]:
     return issues
 
 
-def build_readiness(db: Session, task: Task) -> dict:
+def build_readiness(db: Session | None, task: Task) -> dict:
     tier = (task.gate_tier or "light").lower()
     if tier not in TIER_KINDS:
         tier = "light"

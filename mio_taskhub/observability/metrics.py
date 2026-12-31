@@ -1,6 +1,7 @@
 """Lightweight Prometheus-format metrics (no external dependencies)."""
 import os
 import time
+from typing import Any
 
 from sqlmodel import Session, text
 
@@ -223,7 +224,7 @@ def render_metrics() -> str:  # noqa: C901, PLR0912, PLR0915
 
             # --- SQLAlchemy Connection Pool ---
             try:
-                pool = engine.pool
+                pool: Any = engine.pool
                 checked_out = pool.checkedout()
                 checked_in = pool.checkedin()
                 overflow = pool.overflow()

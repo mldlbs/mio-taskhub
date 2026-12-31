@@ -346,6 +346,11 @@ def _norm_path(path: str) -> str:
     return os.path.normcase(str(Path(str(path).replace("\\", "/"))))
 
 
+def _dict_field(obj: dict, key: str) -> dict[str, Any]:
+    raw = obj.get(key)
+    return raw if isinstance(raw, dict) else {}
+
+
 def _check_contracts(children: list[dict], refs: set[str],  # noqa: C901, PLR0912
                      result: ValidationResult, payload_edges: Any) -> None:
     outputs: dict[tuple[str, str], dict] = {}
@@ -353,7 +358,7 @@ def _check_contracts(children: list[dict], refs: set[str],  # noqa: C901, PLR091
 
     for child in children:
         ref = child.get("ref")
-        contracts = child.get("contracts") if isinstance(child.get("contracts"), dict) else {}
+        contracts = _dict_field(child, "contracts")
         for out in _as_list(contracts.get("outputs")):
             if not isinstance(out, dict):
                 result.error("schema_invalid", "contract output must be an object", [ref])
@@ -383,7 +388,7 @@ def _check_contracts(children: list[dict], refs: set[str],  # noqa: C901, PLR091
 
     for child in children:
         ref = child.get("ref")
-        contracts = child.get("contracts") if isinstance(child.get("contracts"), dict) else {}
+        contracts = _dict_field(child, "contracts")
         seen: set[tuple[str, str]] = set()
         for inp in _as_list(contracts.get("inputs")):
             if not isinstance(inp, dict):
@@ -410,7 +415,7 @@ def _check_contracts(children: list[dict], refs: set[str],  # noqa: C901, PLR091
                 result.error("contract_consumer_mismatch",
                              f"consumer {ref} is not declared by output ({source}, {artifact})",
                              [ref, source])
-        inputs_by_child[ref] = seen
+        inputs_by_child[str(ref)] = seen
 
     for key, out in outputs.items():
         for consumer in out["consumers"]:
@@ -460,7 +465,7 @@ def _check_contracts(children: list[dict], refs: set[str],  # noqa: C901, PLR091
     if not edges:
         for child in children:
             ref = child.get("ref")
-            contracts = child.get("contracts") if isinstance(child.get("contracts"), dict) else {}
+            contracts = _dict_field(child, "contracts")
             for inp in _as_list(contracts.get("inputs")):
                 if not isinstance(inp, dict):
                     continue
@@ -473,8 +478,8 @@ def _check_contracts(children: list[dict], refs: set[str],  # noqa: C901, PLR091
 
 def _check_boundaries(child: dict, workspace: str, result: ValidationResult) -> None:
     ref = child.get("ref")
-    contracts = child.get("contracts") if isinstance(child.get("contracts"), dict) else {}
-    boundaries = contracts.get("boundaries") if isinstance(contracts.get("boundaries"), dict) else {}
+    contracts = _dict_field(child, "contracts")
+    boundaries = _dict_field(contracts, "boundaries")
     allowed = _text_list(boundaries.get("allowed_files"))
     files = _text_list(child.get("files"))
     allowed_norm = {_norm_path(p) for p in allowed}
@@ -687,7 +692,7 @@ def _child_acceptance(value: Any) -> str:
 def _child_context(parent: Task, child: dict, payload: dict,
                    declared: str, result: ValidationResult | None = None) -> dict:
     docs = _package_documents(parent, child, result)
-    package = {
+    package: dict[str, Any] = {
         "version": 1,
         "parent": {"id": parent.id, "title": parent.title,
                    "summary": str(payload.get("parent_summary") or "")},
@@ -762,7 +767,7 @@ def apply_decomposition(db, parent: Task, payload: dict, result: ValidationResul
             )
             db.add(task)
             db.flush()
-            ref_map[ref] = task.id
+            ref_map[ref] = task.id or ""
             created.append((child, task))
         for child, task in created:
             task.depends_on = normalize_depends(

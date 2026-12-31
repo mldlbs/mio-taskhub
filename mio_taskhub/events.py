@@ -51,14 +51,14 @@ MESSAGE_TYPES = {
 }
 
 
-def emit_event(db: Session, type: str, entity: str = "", entity_id: str = "",
-               run_id: str = "", payload: dict | None = None) -> Event:
+def emit_event(db: Session, type: str, entity: str = "", entity_id: str | None = "",
+               run_id: str | None = "", payload: dict | None = None) -> Event:
     """构造并 db.add 一条事件（不 commit，与业务同事务提交）。返回 Event 对象（含自增 seq）。"""
     e = Event(
         type=type,
         entity=entity,
-        entity_id=entity_id,
-        run_id=run_id,
+        entity_id=entity_id or "",
+        run_id=run_id or "",
         payload=json.dumps(payload, ensure_ascii=False) if payload is not None else None,
     )
     db.add(e)

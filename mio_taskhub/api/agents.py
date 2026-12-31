@@ -122,4 +122,4 @@ def heartbeat(body: dict, db: Session = Depends(get_session)):
     db.commit()
     db.refresh(a)
     return {"name": a.name, "status": "online",
-            "last_heartbeat": a.last_heartbeat.isoformat()}
+            "last_heartbeat": a.last_heartbeat.isoformat() if a.last_heartbeat else None}

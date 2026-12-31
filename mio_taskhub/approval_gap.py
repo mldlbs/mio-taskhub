@@ -395,8 +395,8 @@ def run_checks(db, t, kind: str, current_sha: str | None, docs: dict[str, str]) 
     docs = docs or {}
     statuses = getattr(t, 'doc_statuses', None) or {}
     entry = statuses.get(kind) if isinstance(statuses, dict) else None
-    gr = (entry or {}).get('gap_review') if isinstance(entry, dict) else None
-    gr = gr if isinstance(gr, dict) else gap_review_default()
+    raw_gr = (entry or {}).get('gap_review') if isinstance(entry, dict) else None
+    gr: dict = raw_gr if isinstance(raw_gr, dict) else gap_review_default()
     stored = gr.get('items') if isinstance(gr.get('items'), dict) else {}
 
     errors: list[tuple[str, str]] = []
@@ -796,7 +796,8 @@ def run_checks(db, t, kind: str, current_sha: str | None, docs: dict[str, str]) 
         for k, v in statuses.items():
             if not isinstance(v, dict) or not v.get('forced'):
                 continue
-            g = v.get('gap_review') if isinstance(v.get('gap_review'), dict) else {}
+            raw_g = v.get('gap_review')
+            g: dict = raw_g if isinstance(raw_g, dict) else {}
             if not all(g.get(f) for f in ('forced_by', 'forced_at', 'forced_reason')):
                 forced_bad.append(f'doc_statuses[{k}].forced 缺 by/at/reason')
     if forced_bad:
@@ -969,7 +970,7 @@ def gate_mode(task=None) -> str:
     if mode == 'block' and _env_flag('MIO_PREAPPROVAL_GAP_LEGACY'):
         statuses = getattr(task, 'doc_statuses', None) if task is not None else None
         legacy = not isinstance(statuses, dict) or not statuses
-        if not legacy:
+        if not legacy and isinstance(statuses, dict):
             legacy = not any(
                 isinstance(v, dict) and isinstance(v.get('gap_review'), dict)
                 for v in statuses.values())
@@ -984,8 +985,8 @@ def snapshot_payload(db, t, kind: str) -> dict:
     current_sha = compute_sha(docs.get(kind))
     statuses = getattr(t, 'doc_statuses', None) or {}
     entry = statuses.get(kind) if isinstance(statuses, dict) else None
-    gr = (entry or {}).get('gap_review') if isinstance(entry, dict) else None
-    gr = gr if isinstance(gr, dict) else gap_review_default()
+    raw_gr = (entry or {}).get('gap_review') if isinstance(entry, dict) else None
+    gr: dict = raw_gr if isinstance(raw_gr, dict) else gap_review_default()
     items = run_checks(db, t, kind, current_sha, docs)
     verdict = derive_verdict(items)
 

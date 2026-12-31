@@ -19,10 +19,11 @@ import re
 from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import NoReturn
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import case
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 
 from mio_taskhub.db import get_session
 from mio_taskhub.doc_paths import doc_path_of
@@ -135,7 +136,7 @@ def _iso(dt):
     return dt.isoformat() if dt else None
 
 
-def _err(status: int, msg: str):
+def _err(status: int, msg: str) -> NoReturn:
     raise HTTPException(status_code=status, detail=msg)
 
 
@@ -168,7 +169,7 @@ def norm_key(text: str) -> str:
     return re.sub(r'[\s\W_]+', '', str(text or '')).lower()
 
 
-def _cluster_id(dedup_key: str, seq_by_key: dict) -> str:
+def _cluster_id(dedup_key: str, seq_by_key: dict) -> str | None:
     """FR-5：同 task 内同 dedup_key（跨文档）归同一簇 C1/C2/...。"""
     if not dedup_key:
         return None
@@ -440,7 +441,7 @@ def _backfill_existing(exists, p: dict, db: Session) -> int:
     return 1
 
 
-def _extract_kinds_and_gate(t: Task, body: dict) -> list:
+def _extract_kinds_and_gate(t: Task, body: dict) -> tuple[list, list]:
     """校验 kinds 参数并跑文档质量门，返回合法 kinds。"""
     kinds = body.get('kinds')
     if kinds is None:
@@ -477,8 +478,9 @@ def _collect_candidates(t: Task, kinds: list, db: Session, decision_focus: bool 
     """收集本批候选点，返回 (candidates, skipped, versions, rule_judged, cluster_claims)。"""
     # 全局 seq（跨文档连续，避免 RP-id 撞 (task_id,seq) 唯一约束）
     max_seq = db.exec(select(ReviewPoint.seq).where(ReviewPoint.task_id == t.id)
-                      .order_by(ReviewPoint.seq.desc())).first() or 0
-    prefix = task8_of(t.id)
+                      .order_by(col(ReviewPoint.seq).desc())).first() or 0
+    tid = t.id or ""
+    prefix = task8_of(tid)
     seq = max_seq
     # FR-5：同 task 内已有簇映射（重跑时保持 cluster_id 稳定）
     existing_rows = db.exec(select(ReviewPoint).where(ReviewPoint.task_id == t.id)).all()
@@ -499,7 +501,7 @@ def _collect_candidates(t: Task, kinds: list, db: Session, decision_focus: bool 
             continue
         ver = document_version(content)
         versions[k] = ver
-        pts, _stats = extract_review_points(content, t.id, kind=k,
+        pts, _stats = extract_review_points(content, tid, kind=k,
                                             decision_focus=decision_focus,
                                             include_curated=include_curated)
         for p in pts:
@@ -651,19 +653,22 @@ def list_points(
     # 风险是 low/medium/high 字符串，直接 ORDER BY 会得到 low > high 的错序，
     # 用 CASE 映射成数值再排，保证 high 永远排在最前。
     risk_rank = case(
-        (ReviewPoint.risk_level == 'high', 0),
-        (ReviewPoint.risk_level == 'medium', 1),
-        (ReviewPoint.risk_level == 'low', 2),
+        (col(ReviewPoint.risk_level) == 'high', 0),
+        (col(ReviewPoint.risk_level) == 'medium', 1),
+        (col(ReviewPoint.risk_level) == 'low', 2),
         else_=3,
     )
     if sort == 'risk_level':
         # risk_rank 0=high、2=low，数值越小风险越高。
         # 默认 order=desc 在语义上要「高风险在前」，因此映射到 rank 的 ASC。
-        col = risk_rank.asc() if order == 'desc' else risk_rank.desc()
+        sort_expr = risk_rank.asc() if order == 'desc' else risk_rank.desc()
+    elif sort == 'seq':
+        sort_col = col(ReviewPoint.seq)
+        sort_expr = sort_col.asc() if order == 'asc' else sort_col.desc()
     else:
-        col = {'seq': ReviewPoint.seq, 'created_at': ReviewPoint.created_at}[sort]
-        col = col.asc() if order == 'asc' else col.desc()
-    q = q.order_by(col).offset((page - 1) * size).limit(size)
+        sort_expr = (col(ReviewPoint.created_at).asc() if order == 'asc'
+                     else col(ReviewPoint.created_at).desc())
+    q = q.order_by(sort_expr).offset((page - 1) * size).limit(size)
     return {'total': total, 'page': page, 'size': size,
             'items': [_serialize_point(p) for p in db.exec(q).all()]}
 
@@ -717,7 +722,7 @@ def decide_point(point_id: str, body: dict, db: Session = Depends(get_session)):
     p = _point_or_404(point_id, db)
     reviewer = str(body.get('reviewer') or body.get('actor') or 'user')
     _check_reviewer(p, reviewer)
-    action = body.get('action')
+    action = str(body.get('action') or '')
     if action not in ACTIONS:
         _err(422, f'action 须为 {"/".join(ACTIONS)} 之一。你要做的是：传合法动作')
 
@@ -980,8 +985,8 @@ def write_back(task_id: str, body: dict, db: Session = Depends(get_session)):
     payload = body or {}
 
     terminal = db.exec(select(ReviewPoint).where(
-        ReviewPoint.task_id == task_id, ReviewPoint.status.in_(TERMINAL)
-    ).order_by(ReviewPoint.seq)).all()
+        ReviewPoint.task_id == task_id, col(ReviewPoint.status).in_(TERMINAL)
+    ).order_by(col(ReviewPoint.seq))).all()
     if not terminal:
         _err(422, '还没有已裁决的评审点。你要做的是：先逐条给出结论再写回')
 

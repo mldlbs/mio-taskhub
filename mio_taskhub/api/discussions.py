@@ -1,8 +1,9 @@
 import contextlib
 from datetime import datetime
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 
 from mio_taskhub import role_prompts as rp
 from mio_taskhub.db import get_session
@@ -21,7 +22,7 @@ def _msg_json(m: DiscussionMessage) -> dict:
 
 
 def _disc_full(d: Discussion, db: Session) -> dict:
-    msgs = db.exec(select(DiscussionMessage).where(DiscussionMessage.discussion_id == d.id).order_by(DiscussionMessage.at)).all()
+    msgs = db.exec(select(DiscussionMessage).where(DiscussionMessage.discussion_id == d.id).order_by(col(DiscussionMessage.at))).all()
     return {
         "id": d.id, "task_id": d.task_id, "idea_id": d.idea_id, "topic": d.topic,
         "agent": d.agent, "status": d.status, "summary": d.summary, "conclusions": d.conclusions,
@@ -89,10 +90,13 @@ def _validate_review(review) -> dict:  # noqa: C901
         if not isinstance(it.get("action"), str) or not it.get("action", "").strip():
             errors.append(f"action_items[{i}]：缺少 action")
         due = it.get("due")
-        try:
-            datetime.strptime(due, "%Y-%m-%d")
-        except (TypeError, ValueError):
+        if not isinstance(due, str):
             errors.append(f"action_items[{i}]：due 必须为 YYYY-MM-DD")
+        else:
+            try:
+                datetime.strptime(due, "%Y-%m-%d")
+            except ValueError:
+                errors.append(f"action_items[{i}]：due 必须为 YYYY-MM-DD")
         if it.get("status") not in _ITEM_STATUS:
             errors.append(f"action_items[{i}]：status 必须为 {'/'.join(_ITEM_STATUS)}")
         tid = it.get("task_id")
@@ -100,6 +104,8 @@ def _validate_review(review) -> dict:  # noqa: C901
             errors.append(f"action_items[{i}]：task_id 必须为字符串或 null")
     if errors:
         raise HTTPException(422, "review gate: " + "；".join(errors))
+    assert isinstance(risks, list) and isinstance(dec, list)
+    assert isinstance(div, str) and isinstance(sug, str)
     # 归一化落库结构
     return {
         "risks": [str(r) for r in risks],
@@ -165,7 +171,7 @@ def list_discussions(ref_type: str | None = None, ref_id: str = "", db: Session 
         q = select(Discussion).where(Discussion.task_id == ref_id)
     else:
         q = select(Discussion)
-    rows = db.exec(q.order_by(Discussion.started_at.desc())).all()
+    rows = db.exec(q.order_by(col(Discussion.started_at).desc())).all()
     return {"count": len(rows), "discussions": [_disc_full(d, db) for d in rows]}
 
 
@@ -236,7 +242,8 @@ def convert_action_items(discussion_id: str, body: dict, db: Session = Depends(g
     d = db.get(Discussion, discussion_id)
     if not d:
         raise HTTPException(404, "discussion not found")
-    review = d.review if isinstance(d.review, dict) else None
+    raw_review = d.review
+    review: dict[str, Any] = raw_review if isinstance(raw_review, dict) else {}
     items = (review or {}).get("action_items") or []
     if not items:
         raise HTTPException(422, "no action_items to convert (close a mode=review discussion first)")

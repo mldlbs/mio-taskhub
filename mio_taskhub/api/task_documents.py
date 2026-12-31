@@ -7,10 +7,11 @@ import pathlib
 import re
 import uuid
 from datetime import datetime, timezone
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 
 from mio_taskhub import path_guard
 from mio_taskhub.admin_guard import require_admin
@@ -43,7 +44,7 @@ def _resolve_doc_path(task, rel, kind, extra_roots=()):
     return target, None
 
 
-_WS_ROOTS_CACHE = {"at": 0.0, "roots": []}
+_WS_ROOTS_CACHE: dict[str, Any] = {"at": 0.0, "roots": []}
 _WS_ROOTS_TTL = 60.0
 
 
@@ -60,7 +61,7 @@ def _known_workspace_roots(db) -> list:
         return _WS_ROOTS_CACHE["roots"]
     roots = []
     try:
-        rows = db.exec(select(Task.workspace).where(Task.workspace.is_not(None))).all()
+        rows = db.exec(select(Task.workspace).where(col(Task.workspace).is_not(None))).all()
         seen = set()
         for raw_w in rows:
             w = (raw_w or "").strip()
@@ -473,7 +474,7 @@ def write_task_doc(task_id: str, body: dict, kind: str = Query(...),  # noqa: C9
     rel = (payload.get('path') or '').strip() or doc_path_of(t, kind)
     if not rel:
         from mio_taskhub.doc_chain import task_doc_path
-        rel = task_doc_path(t.id, kind)
+        rel = task_doc_path(t.id or "", kind)
     target, rel_norm, err = _resolve_within_workspace(base, rel)
     if err:
         raise HTTPException(400, err)
@@ -1381,7 +1382,7 @@ def doc_quality_report(task_id: str, db: Session = Depends(get_session)):
     if err:
         raise HTTPException(400, err)
 
-    docs = {}
+    docs: dict[str, Any] = {}
     for kind in QUALITY_SPEC:
         rel = doc_path_of(t, kind)
         if not rel:

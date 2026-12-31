@@ -15,6 +15,7 @@ import subprocess
 import threading
 from datetime import date, datetime
 from pathlib import Path
+from typing import Any
 
 from mio_taskhub.atomic import atomic_write_text
 
@@ -142,7 +143,7 @@ def save_config(cfg: dict) -> dict:
         s = str(p).strip()
         if s:
             projects.append(s)
-    clean = {
+    clean: dict[str, Any] = {
         "enabled": bool(cfg.get("enabled", False)),
         "window_start": str(cfg.get("window_start", DEFAULT_CONFIG["window_start"])),
         "window_end": str(cfg.get("window_end", DEFAULT_CONFIG["window_end"])),

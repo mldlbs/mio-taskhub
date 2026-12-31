@@ -98,7 +98,7 @@ def adr_action(idea_id: str, body: dict, db: Session = Depends(get_session)):
     _record_action_history(db, idea_id, i, action, old_adr_status, body)
     _record_action_outbox(db, idea_id, i, action)
     emit_event(db, type="idea_adr_action", entity="idea", entity_id=idea_id,
-                       payload={"action": action, "adr_status": i.adr_status.value})
+                       payload={"action": action, "adr_status": i.adr_status.value if i.adr_status else None})
 
     db.add(i)
     db.commit()

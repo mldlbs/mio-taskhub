@@ -111,7 +111,8 @@ def manifest_from_dict(d: dict, require_sha: bool = True) -> UpdateManifest:
              f"invalid min_supported: {min_supported!r}")
 
     raw_assets = d.get("assets")
-    _require(isinstance(raw_assets, list) and raw_assets, "assets must be a non-empty list")
+    if not isinstance(raw_assets, list) or not raw_assets:
+        raise ManifestError("assets must be a non-empty list")
     assets = []
     weak = False
     for ra in raw_assets:

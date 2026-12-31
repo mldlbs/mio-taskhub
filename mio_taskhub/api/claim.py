@@ -3,7 +3,7 @@ from datetime import timezone
 
 from sqlalchemy import Integer, case, func
 from sqlalchemy import update as sa_update
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 
 from mio_taskhub.api.runs import create_run, find_existing_run
 from mio_taskhub.dependency import dependencies_satisfied
@@ -115,9 +115,9 @@ def pick_candidate_task(db, agent_type, task_id, project_scope: str | None = Non
     if project_scope:
         scopes = [p.strip() for p in project_scope.split(",") if p.strip()]
         if scopes:
-            q = q.where(Task.project.in_(scopes))
+            q = q.where(col(Task.project).in_(scopes))
     relevance = build_relevance(agent_type)
-    rows = db.exec(q.order_by(relevance, Task.priority.desc(), Task.created_at.asc())).all()
+    rows = db.exec(q.order_by(relevance, col(Task.priority).desc(), col(Task.created_at).asc())).all()
     return first_ready_row(rows, db)
 
 

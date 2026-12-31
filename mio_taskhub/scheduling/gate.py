@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 
 from mio_taskhub.models import Idea, IdeaStatus
 
@@ -103,7 +103,7 @@ def compute_gate_status(db: Session, now: datetime | None = None) -> GateStatus:
 
     # 拿 INBOX + NEW 的所有想法
     ideas = db.exec(
-        select(Idea).where(Idea.status.in_([IdeaStatus.INBOX, IdeaStatus.NEW]))
+        select(Idea).where(col(Idea.status).in_([IdeaStatus.INBOX, IdeaStatus.NEW]))
     ).all()
 
     total_weight = 0.0

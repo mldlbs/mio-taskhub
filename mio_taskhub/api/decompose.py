@@ -57,7 +57,7 @@ def preview_decomposition(task_id: str, body: dict,
             "refs": [parent.id],
         })
     result = validate_decomposition(body, parent)
-    token = make_apply_token(parent.id, body)
+    token = make_apply_token(parent.id or task_id, body)
     emit_event(db, type="task_decompose_previewed", entity="task", entity_id=parent.id,
                payload={"ok": not result.has_errors,
                         "errors": [e.get("code") for e in result.errors]})
@@ -94,7 +94,7 @@ def apply_decomposition_route(task_id: str, body: dict,
         })
 
     supplied = str(body.get("apply_token") or "").strip()
-    token = make_apply_token(parent.id, body)
+    token = make_apply_token(parent.id or task_id, body)
     if supplied and supplied != token:
         raise HTTPException(422, detail={
             "code": "decompose.preview_stale",
@@ -105,7 +105,7 @@ def apply_decomposition_route(task_id: str, body: dict,
     result = validate_decomposition(body, parent)
     gate = (os.environ.get("MIO_DECOMPOSE_GATE") or "").strip().lower()
     if result.has_errors and gate != "warn":
-        _reject_event(db, parent.id, result)
+        _reject_event(db, parent.id or task_id, result)
         first = result.errors[0]
         _reject({
             "code": first["code"],

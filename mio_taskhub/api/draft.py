@@ -12,6 +12,7 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlmodel import Session
@@ -112,7 +113,7 @@ def _extract_json(text: str) -> dict | None:
 
 def _normalize_draft(raw: dict, fields: list) -> dict:  # noqa: C901
     """白名单过滤 + 类型规范化（未知键丢弃，缺字段补空值）。"""
-    draft = {}
+    draft: dict[str, Any] = {}
     for f in fields:
         if f in _STR_FIELDS:
             draft[f] = str(raw.get(f) or "").strip()

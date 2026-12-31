@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from sqlmodel import Session, func, select
+from sqlmodel import Session, col, func, select
 
 from mio_taskhub.models import Task, TaskState
 
@@ -32,9 +32,9 @@ def compute_review_capacity(
         select(func.count())
         .select_from(Task)
         .where(
-            Task.title.like("%想法评审%"),
+            col(Task.title).like("%想法评审%"),
             Task.state == TaskState.COMPLETED,
-            Task.completed_at.is_not(None),
+            col(Task.completed_at).is_not(None),
             Task.completed_at >= week_ago,
         )
     ).one()
@@ -46,7 +46,7 @@ def compute_review_capacity(
         select(func.count())
         .select_from(Task)
         .where(
-            Task.title.like("%想法评审%"),
+            col(Task.title).like("%想法评审%"),
             Task.state == TaskState.QUEUED,
         )
     ).one()
@@ -56,8 +56,8 @@ def compute_review_capacity(
         select(func.count())
         .select_from(Task)
         .where(
-            Task.title.like("%想法评审%"),
-            Task.state.in_([TaskState.CLAIMED, TaskState.RUNNING]),
+            col(Task.title).like("%想法评审%"),
+            col(Task.state).in_([TaskState.CLAIMED, TaskState.RUNNING]),
         )
     ).one()
     running = running[0] if isinstance(running, (tuple, list)) else running

@@ -16,9 +16,10 @@ def atomic_write_bytes(path: Path, data: bytes, *, mode: int = 0o600) -> None:
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
     if hasattr(os, "O_BINARY"):
         flags |= os.O_BINARY
-    fd = os.open(tmp, flags, mode)
+    raw_fd = os.open(tmp, flags, mode)
+    fd: int | None = raw_fd
     try:
-        with os.fdopen(fd, "wb") as fh:
+        with os.fdopen(raw_fd, "wb") as fh:
             fd = None
             fh.write(data)
             fh.flush()
@@ -33,7 +34,7 @@ def atomic_write_bytes(path: Path, data: bytes, *, mode: int = 0o600) -> None:
         raise
 
 
-def atomic_write_text(path: Path, text: str, *, encoding: str = "utf-8",
+def atomic_write_text(path: Path | str, text: str, *, encoding: str = "utf-8",
                       mode: int = 0o600) -> None:
     atomic_write_bytes(Path(path), text.encode(encoding), mode=mode)
 

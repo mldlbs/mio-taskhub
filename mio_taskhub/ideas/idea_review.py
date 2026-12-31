@@ -9,7 +9,7 @@
 import os
 from datetime import datetime, timedelta, timezone
 
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 
 from mio_taskhub.db import engine
 from mio_taskhub.events import broadcast_for_event, emit_event
@@ -45,7 +45,7 @@ def _has_inflight_review(db: Session, idea_id: str) -> bool:
     t = db.exec(select(Task).where(
         Task.idea_id == idea_id,
         Task.task_kind == TaskKind.REVIEW,
-        Task.state.in_(_INFLIGHT_STATES),
+        col(Task.state).in_(_INFLIGHT_STATES),
     )).first()
     return t is not None
 
@@ -60,7 +60,7 @@ def _recently_attempted(db: Session, idea_id: str, now: datetime) -> bool:
     t = db.exec(select(Task).where(
         Task.idea_id == idea_id,
         Task.task_kind == TaskKind.REVIEW,
-        Task.created_at.is_not(None),
+        col(Task.created_at).is_not(None),
         Task.created_at >= cutoff,
     )).first()
     return t is not None
@@ -70,12 +70,13 @@ def _due_idea_ids() -> list:
     """返回需要评审（且无在途评审任务）的 idea id。"""
     now = datetime.now(timezone.utc)
     with Session(engine) as db:
-        ideas = db.exec(select(Idea).where(Idea.status.in_(_REVIEWABLE))).all()
+        ideas = db.exec(select(Idea).where(col(Idea.status).in_(_REVIEWABLE))).all()
         due = []
         for i in ideas:
-            if _has_inflight_review(db, i.id):
+            iid = i.id or ""
+            if _has_inflight_review(db, iid):
                 continue
-            if _recently_attempted(db, i.id, now):
+            if _recently_attempted(db, iid, now):
                 continue
             created = _utc(i.created_at) or now
             last = _utc(i.last_reviewed_at)

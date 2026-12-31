@@ -14,7 +14,7 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 
 from mio_taskhub.db import engine
 from mio_taskhub.models import Idea, IdeaType, OutboxEvent, OutboxStatus
@@ -70,7 +70,7 @@ def _ensure_adr_dir():
 def _render_adr_markdown(idea: Idea) -> str:
     """将 ADR 数据渲染为 MADR 格式 Markdown"""
     status_str = idea.adr_status.value.upper() if idea.adr_status else "PROPOSED"
-    adr_num = f"ADR-{idea.adr_number:03d}" if idea.adr_number else f"ADR-{idea.id[:8]}"
+    adr_num = f"ADR-{idea.adr_number:03d}" if idea.adr_number else f"ADR-{(idea.id or '')[:8]}"
 
     lines = [
         f"# {adr_num}: {idea.title}",
@@ -123,7 +123,7 @@ def _render_readme(adrs: list[Idea]) -> str:
         "|--------|-------|--------|---------|",
     ]
     for adr in adrs:
-        num = f"ADR-{adr.adr_number:03d}" if adr.adr_number else f"ADR-{adr.id[:8]}"
+        num = f"ADR-{adr.adr_number:03d}" if adr.adr_number else f"ADR-{(adr.id or '')[:8]}"
         status = adr.adr_status.value if adr.adr_status else "unknown"
         updated = adr.updated_at.strftime("%Y-%m-%d") if adr.updated_at else "N/A"
         lines.append(f"| {num} | {adr.title} | {status} | {updated} |")
@@ -135,7 +135,7 @@ def _get_adr_filename(idea: Idea) -> str:
     """获取 ADR 文件名"""
     if idea.adr_number:
         return f"ADR-{idea.adr_number:03d}.md"
-    return f"ADR-{idea.id[:8]}.md"
+    return f"ADR-{(idea.id or '')[:8]}.md"
 
 
 def _process_event(db: Session, event: OutboxEvent) -> bool:
@@ -176,12 +176,12 @@ def _process_event(db: Session, event: OutboxEvent) -> bool:
         return False
 
     # 生成 README
-    all_adrs = db.exec(
+    all_adrs = list(db.exec(
         select(Idea)
         .where(Idea.idea_type == IdeaType.ADR)
-        .where(Idea.adr_number.is_not(None))
-        .order_by(Idea.adr_number)
-    ).all()
+        .where(col(Idea.adr_number).is_not(None))
+        .order_by(col(Idea.adr_number))
+    ).all())
     readme_content = _render_readme(all_adrs)
     (_adr_dir() / "README.md").write_text(readme_content, encoding="utf-8")
 

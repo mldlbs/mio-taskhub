@@ -14,7 +14,7 @@ POST   /api/v1/decisions/{id}/supersede 作废并指向后继决策
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 
 from mio_taskhub.db import get_session
 from mio_taskhub.models import Decision, ReviewPoint
@@ -100,7 +100,7 @@ def list_decisions(status: str = Query("open"), limit: int = Query(50, ge=1, le=
     if status not in VALID_STATUS:
         raise HTTPException(422, f"status 必须是 {'/'.join(VALID_STATUS)}，收到 '{status}'")
     q = select(Decision).where(Decision.status == status)
-    rows = db.exec(q.order_by(Decision.created_at.desc())).all()[:limit]
+    rows = db.exec(q.order_by(col(Decision.created_at).desc())).all()[:limit]
     return {"count": len(rows), "status": status, "items": [_serialize(r) for r in rows]}
 
 

@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 
 from mio_taskhub.api.ideas import _idea_json
 from mio_taskhub.db import get_session
@@ -17,11 +17,11 @@ def get_idea_history(idea_id: str, page: int = 1, page_size: int = 50, db: Sessi
     page = max(page, 1)
     if page_size < 1 or page_size > 200:
         page_size = 50
-    total = db.exec(select(func.count(IdeaHistory.id)).where(IdeaHistory.idea_id == idea_id)).one()
+    total = db.exec(select(func.count(col(IdeaHistory.id))).where(IdeaHistory.idea_id == idea_id)).one()
     items = db.exec(
         select(IdeaHistory)
         .where(IdeaHistory.idea_id == idea_id)
-        .order_by(IdeaHistory.at.desc(), IdeaHistory.id.desc())
+        .order_by(col(IdeaHistory.at).desc(), col(IdeaHistory.id).desc())
         .offset((page - 1) * page_size)
         .limit(page_size)
     ).all()
@@ -49,10 +49,10 @@ def get_idea(idea_id: str, include_changes: bool = Query(True),
     if not i:
         raise HTTPException(404, "idea not found")
     out = _idea_json(i)
-    rows = db.exec(select(Discussion).where(Discussion.idea_id == idea_id).order_by(Discussion.started_at)).all()
+    rows = db.exec(select(Discussion).where(Discussion.idea_id == idea_id).order_by(col(Discussion.started_at))).all()
     ds = []
     for d in rows:
-        msgs = db.exec(select(DiscussionMessage).where(DiscussionMessage.discussion_id == d.id).order_by(DiscussionMessage.at)).all()
+        msgs = db.exec(select(DiscussionMessage).where(DiscussionMessage.discussion_id == d.id).order_by(col(DiscussionMessage.at))).all()
         ds.append({
             "id": d.id, "topic": d.topic, "agent": d.agent, "status": d.status,
             "summary": d.summary, "conclusions": d.conclusions, "stage": d.stage,
@@ -67,14 +67,14 @@ def get_idea(idea_id: str, include_changes: bool = Query(True),
                           "at": m.at.isoformat()} for m in msgs],
         })
     out["discussions"] = ds
-    tasks = db.exec(select(Task).where(Task.idea_id == idea_id).order_by(Task.created_at)).all()
+    tasks = db.exec(select(Task).where(Task.idea_id == idea_id).order_by(col(Task.created_at))).all()
     out["tasks"] = [{"id": t.id, "title": t.title, "stage": t.stage.value,
                        "state": t.state.value} for t in tasks]
     if include_changes:
         q = select(IdeaChange).where(IdeaChange.idea_id == idea_id)
         if before_id is not None:
             q = q.where(IdeaChange.id < before_id)
-        changes = db.exec(q.order_by(IdeaChange.id.desc()).limit(limit)).all()
+        changes = db.exec(q.order_by(col(IdeaChange.id).desc()).limit(limit)).all()
         out["changes"] = [{
             "id": c.id, "version": c.version, "created_at": c.created_at.isoformat(),
             "diff": c.diff, "reason": c.reason,

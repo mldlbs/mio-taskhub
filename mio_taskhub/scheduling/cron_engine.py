@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 import httpx
 from croniter import croniter
 from sqlalchemy import func
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 
 from mio_taskhub.db import engine
 from mio_taskhub.events import broadcast_for_event, emit_event
@@ -247,8 +247,8 @@ class CronEngine:
             .select_from(Task)
             .where(
                 Task.state == TaskState.QUEUED,
-                Task.claimed_at.is_(None),
-                Task.labels.contains(f"cron:{job.id}"),
+                col(Task.claimed_at).is_(None),
+                col(Task.labels).contains(f"cron:{job.id}"),
             )
         ).one()
         pending = pending[0] if isinstance(pending, (tuple, list)) else pending
@@ -278,7 +278,7 @@ class CronEngine:
         db.add(task)
         db.commit()
         logger.info(f"created task {task.id} from cron job {job.id}")
-        return task.id
+        return task.id or ""
 
     def _fire_webhook(self, job: ScheduledJob) -> str:
         """发送 Webhook HTTP 请求。"""

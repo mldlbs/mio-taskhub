@@ -27,6 +27,7 @@
 from __future__ import annotations
 
 import re
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlmodel import Session, select
@@ -490,7 +491,7 @@ def _parse_subtask(title: str) -> dict:
     B1–B5 这类「阻塞：…」条目是业务/数据层面的卡点（is_cause=True），
     N 系是工作项；界面据此分两组，B 类的编号才有着落。
     """
-    out = {"code": "", "name": "", "mins": None, "deps": [], "note": "",
+    out: dict[str, Any] = {"code": "", "name": "", "mins": None, "deps": [], "note": "",
            "desc": "", "blocks": [], "blocks_txt": "", "is_cause": False}
     s = str(title or "").strip()
     out["name"] = s
@@ -853,22 +854,22 @@ def collect_blockers(db: Session, t: Task) -> list[dict]:  # noqa: C901, PLR0912
     if open_subs:
         causes, works = [], []
         for s in open_subs:
-            p = dict(parsed[s.id])
-            if p["is_cause"] or p["code"].startswith("B"):
-                p["mins"] = None          # B 类没有时长语义，「提频 15min」不是耗时
-                p.update(_cause_fix(p))   # 解决路径：要做什么、属于哪类（协调/拍板/补资料…）
+            payload = dict(parsed[s.id])
+            if payload["is_cause"] or payload["code"].startswith("B"):
+                payload["mins"] = None          # B 类没有时长语义，「提频 15min」不是耗时
+                payload.update(_cause_fix(payload))   # 解决路径：要做什么、属于哪类（协调/拍板/补资料…）
                 # members 是前端逐条渲染的列表，name 必须截断——否则一条长标题
                 # 会把整张列表撑爆。完整原文仍在子任务清单里，这里只做展示名。
-                p["name"] = _short_name(p["name"])
-                causes.append({**p, "status": _v(s.status)})
+                payload["name"] = _short_name(payload["name"])
+                causes.append({**payload, "status": _v(s.status)})
             else:
-                p["dep_open"] = [d for d in p["deps"]
-                                 if code_done.get(d) is False]
-                p["dep_open_txt"] = "、".join(
+                payload["dep_open"] = [d for d in payload["deps"]
+                                       if code_done.get(d) is False]
+                payload["dep_open_txt"] = "、".join(
                     f"{c}「{_short_name(code_names[c])}」" if c in code_names else c
-                    for c in p["dep_open"])
-                p["name"] = _short_name(p["name"])
-                works.append({**p, "status": _v(s.status)})
+                    for c in payload["dep_open"])
+                payload["name"] = _short_name(payload["name"])
+                works.append({**payload, "status": _v(s.status)})
 
         # 分两类：真的挡住某条具体工作的算 blocking；条目里写明「不阻塞」的，
         # 只说明这项能力还没人接，不影响本任务推进，降成 warning（否则会把计数报虚）。

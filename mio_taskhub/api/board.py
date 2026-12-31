@@ -1,7 +1,7 @@
 from datetime import timezone
 
 from fastapi import APIRouter, Depends, Query
-from sqlmodel import Session, func, select
+from sqlmodel import Session, col, func, select
 
 from mio_taskhub.db import get_session
 from mio_taskhub.dependency import dependency_satisfied, task_deps
@@ -64,14 +64,14 @@ def _alert_candidates(db: Session) -> list:
     之外的行在函数内部会被各自的 if 直接过滤掉，**因此先在 SQL 侧收窄是等价的**，
     但把"全表 ORM 加载"换成 ~40 行的定点查询（实测 162.6ms → 个位数 ms）。
     """
-    return db.exec(
+    return list(db.exec(
         select(Task).where(
-            (Task.stage.in_([TaskStage.BRAINSTORMING, TaskStage.DESIGN,
+            (col(Task.stage).in_([TaskStage.BRAINSTORMING, TaskStage.DESIGN,
                              TaskStage.PLANNING, TaskStage.READY]))
-            | ((Task.due_at.isnot(None))
-               & (Task.state.notin_([TaskState.COMPLETED, TaskState.CANCELLED])))
+            | ((col(Task.due_at).isnot(None))
+               & (col(Task.state).notin_([TaskState.COMPLETED, TaskState.CANCELLED])))
         )
-    ).all()
+    ).all())
 
 
 def _ready_queue(db, now):
@@ -253,7 +253,7 @@ def _delivery_quality(db: Session) -> dict:
     rows = db.exec(
         select(Run)
         .where(Run.state == RunState.FINISHED)
-        .order_by(Run.finished_at.desc())
+        .order_by(col(Run.finished_at).desc())
         .limit(200)
     ).all()
 
@@ -289,7 +289,7 @@ def _delivery_quality(db: Session) -> dict:
 
 
 @router.get("/summary")
-def board_summary(agent: str = Query(None), db: Session = Depends(get_session)):
+def board_summary(agent: str | None = Query(None), db: Session = Depends(get_session)):
     """返回对话友好看板汇总：各阶段计数、待领取、执行中、告警、最近完成与下一步建议。"""
     now = _now()
     # FR-3：阶段计数改 SQL 聚合，不再全表加载 Task 实体（实测 318ms → 个位数 ms）。

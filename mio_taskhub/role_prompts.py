@@ -106,7 +106,7 @@ def vocab_configured(db: Session) -> bool:
     return row is not None
 
 
-def save_risk_vocab(db: Session, words: list) -> list:
+def save_risk_vocab(db: Session, words: object) -> list:
     """写入 DB 词表并失效缓存（env 覆盖时仍可写，读取优先级 env > DB > 默认）。"""
     if not isinstance(words, list) or not all(isinstance(w, str) and w.strip() for w in words):
         raise ValueError("words must be a list of non-empty strings")

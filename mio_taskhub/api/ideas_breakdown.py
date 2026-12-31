@@ -125,7 +125,7 @@ def breakdown_idea(idea_id: str, body: dict, db: Session = Depends(get_session))
         db.rollback()
         raise
     return {
-        "idea": _idea_json(db.get(Idea, idea_id)),
+        "idea": _idea_json(i),
         "tasks": [{"id": t.id, "title": t.title, "ref": it.get("ref", ""),
                    "depends_on": task_deps(t)}
                   for it, t in zip(items, created, strict=False)],

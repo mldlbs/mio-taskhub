@@ -21,7 +21,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 
 from mio_taskhub.doc_paths import doc_path_of
 from mio_taskhub.models import ReadEvidence
@@ -132,7 +132,7 @@ def latest_evidence(db: Session, run_id: str, kind: str) -> ReadEvidence | None:
     return db.exec(
         select(ReadEvidence)
         .where(ReadEvidence.run_id == run_id, ReadEvidence.document_kind == kind)
-        .order_by(ReadEvidence.read_at.desc())
+        .order_by(col(ReadEvidence.read_at).desc())
     ).first()
 
 
@@ -294,7 +294,8 @@ def build_claim_context(task: Any, package_only: bool | None = None) -> dict[str
     if package_only and package:
         docs = _package_doc_preview(task, package)
         from mio_taskhub.decomposition import estimate_tokens
-        stored = package.get("estimate") if isinstance(package.get("estimate"), dict) else {}
+        raw_stored = package.get("estimate")
+        stored: dict[str, Any] = raw_stored if isinstance(raw_stored, dict) else {}
         recalculated = estimate_tokens(
             package, workspace=str(getattr(task, "workspace", "") or ""))
         estimate_drift = bool(stored) and stored.get("tokens") != recalculated.get("tokens")

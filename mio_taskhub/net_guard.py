@@ -11,6 +11,7 @@ cron webhook 的 URL 来自用户配置，可直接指向内网/元数据地址
 import ipaddress
 import logging
 import socket
+from typing import Any
 from urllib.parse import urlparse
 
 logger = logging.getLogger("mio_taskhub.net_guard")
@@ -18,7 +19,7 @@ logger = logging.getLogger("mio_taskhub.net_guard")
 _ALLOWED_SCHEMES = ("http", "https")
 
 
-def _is_blocked_ip(ip: ipaddress._BaseAddress) -> bool:
+def _is_blocked_ip(ip: Any) -> bool:
     return (
         ip.is_private or ip.is_loopback or ip.is_link_local
         or ip.is_reserved or ip.is_multicast or ip.is_unspecified

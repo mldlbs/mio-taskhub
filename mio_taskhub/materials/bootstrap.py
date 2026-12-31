@@ -6,6 +6,7 @@ migrations.py，对 task/run 等既有表做幂等 ALTER/索引操作。
 from __future__ import annotations
 
 import time
+from typing import Any, cast
 
 from sqlalchemy.exc import OperationalError
 from sqlmodel import Session, SQLModel
@@ -23,13 +24,13 @@ from mio_taskhub.materials.models import (
 from mio_taskhub.materials.seed import seed_material_sources
 
 TABLES = [
-    MaterialSource.__table__,
-    MaterialRaw.__table__,
-    Material.__table__,
-    MaterialExtract.__table__,
-    MaterialWitness.__table__,
-    MaterialLink.__table__,
-    MaterialSourceAudit.__table__,
+    cast(Any, MaterialSource).__table__,
+    cast(Any, MaterialRaw).__table__,
+    cast(Any, Material).__table__,
+    cast(Any, MaterialExtract).__table__,
+    cast(Any, MaterialWitness).__table__,
+    cast(Any, MaterialLink).__table__,
+    cast(Any, MaterialSourceAudit).__table__,
 ]
 
 

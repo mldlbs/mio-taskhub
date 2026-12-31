@@ -13,7 +13,7 @@ import os
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy.exc import IntegrityError
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 
 from mio_taskhub import mio_runtime as mio
 from mio_taskhub.db import engine
@@ -243,8 +243,8 @@ def drain_outbox(limit: int = 20) -> dict:
     with Session(engine) as db:
         rows = db.exec(
             select(MioOutbox)
-            .where(MioOutbox.status.in_(("pending", "failed")))
-            .order_by(MioOutbox.next_at)
+            .where(col(MioOutbox.status).in_(("pending", "failed")))
+            .order_by(col(MioOutbox.next_at))
             .limit(max(1, min(int(limit), 100)))
         ).all()
         for row in rows:
@@ -444,5 +444,5 @@ def list_outbox(db: Session, status: str = "", run_id: str = "",
         q = q.where(MioOutbox.status == status)
     if run_id:
         q = q.where(MioOutbox.run_id == run_id)
-    q = q.order_by(MioOutbox.at.desc()).limit(max(1, min(int(limit), 200)))
+    q = q.order_by(col(MioOutbox.at).desc()).limit(max(1, min(int(limit), 200)))
     return list(db.exec(q).all())

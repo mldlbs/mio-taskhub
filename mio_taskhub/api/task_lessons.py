@@ -351,7 +351,7 @@ def recent_lessons(db: Session, workspace: str = "", project: str = "",
             out = empty_lessons()
             out["pitfalls"] = pits
             return out
-        task_ids = [t.id for t in tasks]
+        task_ids = [t.id for t in tasks if t.id]
         results = _load_run_results(db, task_ids)
 
         test_hints = _extract_test_hints(results.values(), limit, max_chars)

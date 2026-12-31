@@ -3,7 +3,7 @@ import subprocess
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
-from sqlmodel import select
+from sqlmodel import col, select
 
 from mio_taskhub import mio_runtime
 from mio_taskhub.db import get_session
@@ -256,7 +256,7 @@ def _recent_generated_titles(request, limit: int = 20) -> list:
     try:
         db = next(get_session())
         try:
-            rows = db.exec(select(Idea).order_by(Idea.created_at.desc()).limit(60)).all()
+            rows = db.exec(select(Idea).order_by(col(Idea.created_at).desc()).limit(60)).all()
             for i in rows:
                 if "auto-generated" in (i.labels or []) and (i.title or "").strip():
                     seen.append(i.title.strip())

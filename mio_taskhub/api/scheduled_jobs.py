@@ -3,7 +3,7 @@ import uuid
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 
 from mio_taskhub.db import get_session
 from mio_taskhub.models import (
@@ -63,7 +63,7 @@ def validate_cron_expr(expr: str = Query(...)):
 
 @router.get("")
 def list_jobs(db: Session = Depends(get_session)):
-    jobs = db.exec(select(ScheduledJob).order_by(ScheduledJob.created_at.desc())).all()
+    jobs = db.exec(select(ScheduledJob).order_by(col(ScheduledJob.created_at).desc())).all()
     return [_job_to_dict(j) for j in jobs]
 
 
@@ -179,6 +179,8 @@ def pause_job(job_id: str, db: Session = Depends(get_session)):
     engine = get_cron_engine()
     if engine:
         job = engine.pause_job(job_id)
+        if job is None:
+            raise HTTPException(404, "scheduled job not found")
     else:
         job.enabled = False
         job.next_run_at = None
@@ -197,6 +199,8 @@ def resume_job(job_id: str, db: Session = Depends(get_session)):
     engine = get_cron_engine()
     if engine:
         job = engine.resume_job(job_id)
+        if job is None:
+            raise HTTPException(404, "scheduled job not found")
     else:
         job.enabled = True
         job.next_run_at = compute_next_run(job.cron_expr)
@@ -218,7 +222,7 @@ def list_executions(
     execs = db.exec(
         select(ScheduledJobExecution)
         .where(ScheduledJobExecution.job_id == job_id)
-        .order_by(ScheduledJobExecution.started_at.desc())
+        .order_by(col(ScheduledJobExecution.started_at).desc())
         .limit(limit)
     ).all()
     return [

@@ -4,7 +4,7 @@ from datetime import datetime, time, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 
 from mio_taskhub.atomic import atomic_write_text
 from mio_taskhub.db import get_session
@@ -42,7 +42,7 @@ def _parse_hm(s: str, default: time) -> time:
 
 @router.get("/projects")
 def list_projects(db: Session = Depends(get_session)):
-    q = select(Task.project).where(Task.state.in_(PLANNABLE), Task.project != "")
+    q = select(Task.project).where(col(Task.state).in_(PLANNABLE), Task.project != "")
     rows = db.exec(q).all()
     return sorted(set(rows))
 
@@ -61,7 +61,7 @@ def night_plan(start: str = Query("22:00"), end: str = Query("07:00"),
                task_ids: str = Query(None), project: str = Query(None),
                persist: bool = Query(True),
                db: Session = Depends(get_session)):
-    q = select(Task).where(Task.state.in_(PLANNABLE))
+    q = select(Task).where(col(Task.state).in_(PLANNABLE))
     if project:
         q = q.where(Task.project == project)
     tasks = db.exec(q).all()

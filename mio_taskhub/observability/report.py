@@ -6,6 +6,7 @@
 import logging
 import os
 import time
+from typing import Any
 
 from sqlmodel import Session, text
 
@@ -35,9 +36,9 @@ def _safe(fn, default=None):
 
 def _collect_database() -> dict:
     conn = check_connection()
-    data = {"reachable": bool(conn.get("ok"))}
+    data: dict[str, Any] = {"reachable": bool(conn.get("ok"))}
     try:
-        pool = engine.pool
+        pool: Any = engine.pool
         size = pool.size()
         max_overflow = getattr(pool, "_max_overflow", 0) or 0
         capacity = size + max_overflow

@@ -7,6 +7,7 @@ import json
 import logging
 import threading
 import time
+from typing import Any
 
 logger = logging.getLogger("mio_taskhub.observability.ws_push")
 
@@ -27,7 +28,7 @@ def _collect_metrics_snapshot() -> dict:
     from mio_taskhub.observability.metrics import render_metrics
 
     lines = render_metrics()
-    snap = {"ts": time.time(), "metrics": {}, "alerts": []}
+    snap: dict[str, Any] = {"ts": time.time(), "metrics": {}, "alerts": []}
 
     for line in lines.split("\n"):
         if line.startswith("#") or not line.strip():

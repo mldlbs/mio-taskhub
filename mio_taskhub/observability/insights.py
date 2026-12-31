@@ -7,7 +7,7 @@ from mio_taskhub.db import engine
 
 logger = logging.getLogger(__name__)
 
-THRESHOLDS = {
+THRESHOLDS: dict[str, dict[str, float]] = {
     "task_failure_rate": {"warn": 0.05, "critical": 0.15},
     "taskhub_task_failure_rate": {"warn": 0.05, "critical": 0.15},
     "task_success_rate": {"warn_low": 0.90, "critical_low": 0.80},

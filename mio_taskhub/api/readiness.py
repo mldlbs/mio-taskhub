@@ -25,7 +25,7 @@ import json
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 
 from mio_taskhub.api.blockers import (
     _DOC_STATE_CN,
@@ -356,7 +356,7 @@ def _input_items(db: Session, t: Task) -> list[dict]:  # noqa: C901
 
     # ⑥ 有下游依赖，但没定义产物契约
     downstream = db.exec(
-        select(Task).where(Task.state.in_(_EXEC_STATES))
+        select(Task).where(col(Task.state).in_(_EXEC_STATES))
     ).all()
     consumers = [x for x in downstream if t.id in _text_list(x.depends_on)]
     contracts = (pkg.get("contracts") or {}) if isinstance(pkg.get("contracts"), dict) else {}
@@ -515,8 +515,9 @@ def _inputs_updated_at(db: Session, t: Task) -> str | None:
     if getattr(t, "updated_at", None):
         stamps.append(t.updated_at)
     for s in db.exec(select(Subtask).where(Subtask.task_id == t.id)).all():
-        if getattr(s, "updated_at", None):
-            stamps.append(s.updated_at)
+        sub_updated = getattr(s, "updated_at", None)
+        if sub_updated:
+            stamps.append(sub_updated)
     try:
         from mio_taskhub.read_evidence import resolve_doc_path
         for kind in (t.doc_paths or {}):

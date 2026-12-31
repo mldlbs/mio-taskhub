@@ -4,7 +4,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import func, or_
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 
 from mio_taskhub.api.ideas import _idea_json, transition_idea_status
 from mio_taskhub.db import get_session
@@ -58,15 +58,15 @@ def search_ideas(request: IdeaSearchRequest, db: Session = Depends(get_session))
         if query:
             q = q.where(
                 or_(
-                    Idea.title.contains(query),
-                    Idea.description.contains(query),
+                    col(Idea.title).contains(query),
+                    col(Idea.description).contains(query),
                 )
             )
 
     if request.status:
         try:
             statuses = [IdeaStatus(s) for s in request.status]
-            q = q.where(Idea.status.in_(statuses))
+            q = q.where(col(Idea.status).in_(statuses))
         except ValueError:
             raise HTTPException(400, "invalid status") from None
 
@@ -81,7 +81,7 @@ def search_ideas(request: IdeaSearchRequest, db: Session = Depends(get_session))
 
     if request.labels:
         for label in request.labels:
-            q = q.where(Idea.labels.contains([label]))
+            q = q.where(col(Idea.labels).contains([label]))
 
     if request.date_from:
         try:
@@ -98,7 +98,7 @@ def search_ideas(request: IdeaSearchRequest, db: Session = Depends(get_session))
             pass
 
     sort_col = getattr(Idea, request.sort_by, Idea.updated_at)
-    q = q.order_by(sort_col.desc()) if request.sort_order == "desc" else q.order_by(sort_col.asc())
+    q = q.order_by(col(sort_col).desc()) if request.sort_order == "desc" else q.order_by(col(sort_col).asc())
 
     page = max(1, request.page)
     page_size = min(max(1, request.page_size), 100)
@@ -247,7 +247,7 @@ def bulk_action(request: BulkActionRequest, db: Session = Depends(get_session)):
     if not request.idea_ids:
         raise HTTPException(422, "idea_ids is required")
 
-    ideas = db.exec(select(Idea).where(Idea.id.in_(request.idea_ids))).all()
+    ideas = db.exec(select(Idea).where(col(Idea.id).in_(request.idea_ids))).all()
     if not ideas:
         raise HTTPException(404, "no ideas found")
 
@@ -303,32 +303,32 @@ def bulk_action(request: BulkActionRequest, db: Session = Depends(get_session)):
 @router.get("/stats/summary")
 def get_ideas_summary(db: Session = Depends(get_session)):
     """Get summary statistics for ideas."""
-    total = db.exec(select(func.count(Idea.id))).one()
+    total = db.exec(select(func.count(col(Idea.id)))).one()
 
     by_status = {}
     for status in IdeaStatus:
         count = db.exec(
-            select(func.count(Idea.id)).where(Idea.status == status)
+            select(func.count(col(Idea.id))).where(Idea.status == status)
         ).one()
         by_status[status.value] = count
 
     by_type = {}
     for itype in IdeaType:
         count = db.exec(
-            select(func.count(Idea.id)).where(Idea.idea_type == itype)
+            select(func.count(col(Idea.id))).where(Idea.idea_type == itype)
         ).one()
         by_type[itype.value] = count
 
-    by_project = db.exec(
-        select(Idea.project, func.count(Idea.id))
+    project_rows = db.exec(
+        select(Idea.project, func.count(col(Idea.id)))
         .where(Idea.project != "")
         .group_by(Idea.project)
     ).all()
-    by_project = dict(by_project)
+    by_project = dict(project_rows)
 
     week_ago = datetime.now() - timedelta(days=7)
     recent = db.exec(
-        select(func.count(Idea.id)).where(Idea.updated_at >= week_ago)
+        select(func.count(col(Idea.id))).where(Idea.updated_at >= week_ago)
     ).one()
 
     all_ideas = db.exec(select(Idea)).all()
@@ -354,7 +354,7 @@ def get_related_ideas(idea_id: str, limit: int = 5, db: Session = Depends(get_se
     if not idea:
         raise HTTPException(404, "idea not found")
 
-    related = []
+    related: list[dict[str, Any]] = []
 
     if idea.project:
         same_project = db.exec(
@@ -369,7 +369,7 @@ def get_related_ideas(idea_id: str, limit: int = 5, db: Session = Depends(get_se
         for label in idea.labels:
             labeled = db.exec(
                 select(Idea)
-                .where(Idea.labels.contains([label]), Idea.id != idea_id)
+                .where(col(Idea.labels).contains([label]), Idea.id != idea_id)
                 .limit(limit)
             ).all()
             for r in labeled:
@@ -413,7 +413,7 @@ def export_ideas(
         except ValueError:
             raise HTTPException(400, "invalid idea_type") from None
 
-    ideas = db.exec(q.order_by(Idea.updated_at.desc())).all()
+    ideas = db.exec(q.order_by(col(Idea.updated_at).desc())).all()
 
     if format == "json":
         return {"ideas": [_idea_json(i) for i in ideas]}

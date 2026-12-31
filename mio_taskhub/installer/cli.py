@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from typing import Any
 
 from . import registry
 from .entry_support import emit
@@ -71,7 +72,7 @@ def _cmd_uninstall(args) -> int:
 
 def _cmd_status(args) -> int:
     d = detect_install_dir()
-    info = {
+    info: dict[str, Any] = {
         "installed": is_installed(d),
         "install_dir": str(d),
         "default_install_dir": str(default_install_dir()),

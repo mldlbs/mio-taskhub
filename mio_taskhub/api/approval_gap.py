@@ -15,7 +15,7 @@ import os
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 
 from mio_taskhub.admin_guard import require_admin
 from mio_taskhub.api.task_documents import (
@@ -290,7 +290,7 @@ def gap_snapshot(task_id: str, kind: str, request: Request, history: bool = Quer
                 select(ApprovalGapSnapshot)
                 .where(ApprovalGapSnapshot.task_id == task_id,
                        ApprovalGapSnapshot.kind == kind)
-                .order_by(ApprovalGapSnapshot.created_at.desc())
+                .order_by(col(ApprovalGapSnapshot.created_at).desc())
                 .limit(limit)
             ).all()
         except Exception as e:
@@ -307,7 +307,7 @@ def gap_snapshot(task_id: str, kind: str, request: Request, history: bool = Quer
                 'trigger', 'actor', 'forced', 'created_at', 'items')}
             if isinstance(row.get('items'), str):
                 with contextlib.suppress(Exception):
-                    row['items'] = json.loads(row['items'])
+                    row['items'] = json.loads(row['items'] or '[]')
             out.append(row)
         return {'task_id': task_id, 'kind': kind, 'history': out, 'limit': limit}
 

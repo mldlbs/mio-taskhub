@@ -9,9 +9,10 @@
 import asyncio
 import time
 from datetime import datetime, timezone
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlmodel import Session
+from sqlmodel import Session, col
 
 from mio_taskhub import mio_runtime
 from mio_taskhub.db import get_session
@@ -271,7 +272,7 @@ async def _build_retrospective(idea: Idea, db: Session) -> dict:
 
     task_rows = db.exec(select(Task.id, Task.title)
                         .where(Task.idea_id == idea.id)).all()
-    task_titles = {r.id: r.title for r in task_rows}
+    task_titles = {r[0]: r[1] for r in task_rows if r[0]}
 
     def _ts(dt):
         if dt is None:
@@ -284,7 +285,7 @@ async def _build_retrospective(idea: Idea, db: Session) -> dict:
     items: list = []
     if task_titles:
         runs = db.exec(select(Run).where(
-            Run.task_id.in_(set(task_titles)))).all()
+            col(Run.task_id).in_(set(task_titles)))).all()
         finished = []
         for r in runs:
             st = r.state.value if hasattr(r.state, "value") else str(r.state)
@@ -313,8 +314,10 @@ async def _build_retrospective(idea: Idea, db: Session) -> dict:
     review_items = []
     for d in reviews[:5]:
         rv = d.review if isinstance(d.review, dict) else {}
-        decisions = rv.get("decisions") if isinstance(rv.get("decisions"), list) else []
-        actions = rv.get("action_items") if isinstance(rv.get("action_items"), list) else []
+        raw_dec = rv.get("decisions")
+        raw_actions = rv.get("action_items")
+        decisions: list[Any] = raw_dec if isinstance(raw_dec, list) else []
+        actions: list[Any] = raw_actions if isinstance(raw_actions, list) else []
         review_items.append({
             "id": d.id,
             "topic": d.topic,

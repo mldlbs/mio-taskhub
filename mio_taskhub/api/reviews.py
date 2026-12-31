@@ -1,7 +1,7 @@
 from datetime import timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 
 from mio_taskhub.api.runs import RUN_TOKEN_HEADER, run_token_hash
 from mio_taskhub.db import get_session
@@ -21,7 +21,7 @@ MIN_APPROVE_SUMMARY = 8
 def review_queue(db: Session = Depends(get_session)):
     """返回处于 review 阶段的任务列表 + 审阅统计。"""
     tasks = db.exec(
-        select(Task).where(Task.stage == TaskStage.REVIEW).order_by(Task.created_at)
+        select(Task).where(Task.stage == TaskStage.REVIEW).order_by(col(Task.created_at))
     ).all()
     items = []
     for t in tasks:
@@ -55,7 +55,7 @@ def list_reviews(task_id: str, db: Session = Depends(get_session)):
     if not t:
         raise HTTPException(404, "task not found")
     reviews = db.exec(
-        select(TaskReview).where(TaskReview.task_id == task_id).order_by(TaskReview.created_at)
+        select(TaskReview).where(TaskReview.task_id == task_id).order_by(col(TaskReview.created_at))
     ).all()
     return [
         {
@@ -72,7 +72,8 @@ def list_reviews(task_id: str, db: Session = Depends(get_session)):
 
 
 @router.post("/{task_id}/reviews")
-def submit_review(task_id: str, body: dict, request: Request = None,  # noqa: C901
+def submit_review(task_id: str, body: dict,  # noqa: C901
+                  request: Request = None,  # type: ignore[assignment]
                   db: Session = Depends(get_session)):
     """提交审阅记录。decision: approve / reject / comment。
 
@@ -132,7 +133,7 @@ def submit_review(task_id: str, body: dict, request: Request = None,  # noqa: C9
         if reviewer and not body.get("self_review"):
             last_run = db.exec(
                 select(Run).where(Run.task_id == task_id)
-                .order_by(Run.started_at.desc())).first()
+                .order_by(col(Run.started_at).desc())).first()
             if last_run is not None and last_run.agent_name == reviewer:
                 raise HTTPException(409, detail={
                     "code": "review.self_approval",

@@ -1,7 +1,7 @@
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 
 from mio_taskhub.api.task_helpers import check_cycle, parse_dt, validate_depends
 from mio_taskhub.db import get_session
@@ -40,7 +40,7 @@ def list_templates(category: str | None = None, author: str | None = None,
         q = q.where(TaskTemplate.category == category)
     if author:
         q = q.where(TaskTemplate.author == author)
-    rows = db.exec(q.order_by(TaskTemplate.updated_at.desc())).all()
+    rows = db.exec(q.order_by(col(TaskTemplate.updated_at).desc())).all()
     return [_template_json(r) for r in rows]
 
 
@@ -145,7 +145,7 @@ def list_template_versions(tpl_id: str, db: Session = Depends(get_session)):
     vers = db.exec(
         select(TaskTemplateVersion)
         .where(TaskTemplateVersion.template_id == tpl_id)
-        .order_by(TaskTemplateVersion.version.desc())
+        .order_by(col(TaskTemplateVersion.version).desc())
     ).all()
     return [
         {

@@ -13,7 +13,7 @@ from enum import Enum
 from pathlib import Path
 
 from mio_taskhub.atomic import atomic_write_text
-from mio_taskhub.update.manifest import is_newer, parse_version
+from mio_taskhub.update.manifest import Asset, UpdateManifest, is_newer, parse_version
 from mio_taskhub.version import __version__
 from mio_taskhub.version import install_dir as _version_install_dir
 
@@ -74,12 +74,12 @@ class UpdateService:
         self._on_event = on_event
         self._lock = threading.Lock()
         self._state = UpdateState.IDLE
-        self._manifest = None
-        self._asset = None
+        self._manifest: UpdateManifest | None = None
+        self._asset: Asset | None = None
         self._error = ""
         self._progress = 0
         self._dismissed = self._load_dismissed()
-        self._thread = None
+        self._thread: threading.Thread | None = None
 
     # ── prefs ──
     def _load_dismissed(self) -> str:
@@ -302,5 +302,5 @@ def get_service() -> UpdateService:
         return _SERVICE.instance
 
 
-def reset_service_for_test(svc: UpdateService = None) -> None:
+def reset_service_for_test(svc: UpdateService | None = None) -> None:
     _SERVICE.instance = svc

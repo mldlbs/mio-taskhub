@@ -1,3 +1,5 @@
+from typing import Any
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlmodel import Session, select
 
@@ -12,7 +14,7 @@ router = APIRouter(prefix="/tasks", tags=["tasks"])
 @router.get("/graph")
 def get_full_graph(db: Session = Depends(get_session)):
     tasks = db.exec(select(Task)).all()
-    nodes = [
+    nodes: list[dict[str, Any]] = [
         {"id": t.id, "title": t.title, "state": t.state.value,
          "stage": t.stage.value if not isinstance(t.stage, str) else t.stage,
          "priority": t.priority, "depends_on": task_deps(t)}
@@ -27,7 +29,7 @@ def get_full_graph(db: Session = Depends(get_session)):
                 edges.append({"from": d, "to": n["id"]})
             else:
                 missing.append({"from": d, "to": n["id"]})
-    graph = {n["id"]: n["depends_on"] for n in nodes}
+    graph: dict[str, list[str]] = {n["id"]: n["depends_on"] for n in nodes}
     cyc = detect_cycle(graph)
     return {"nodes": nodes, "edges": edges, "missing": missing,
             "has_cycle": bool(cyc), "cycle_path": cyc}
@@ -67,7 +69,7 @@ def get_workstream(task_id: str, db: Session = Depends(get_session)):  # noqa: C
         return x.state == TaskState.COMPLETED or x.stage == TaskStage.DONE
 
     ids = {x.id for x in members}
-    nodes = [{
+    nodes: list[dict[str, Any]] = [{
         "id": x.id, "title": x.title,
         "state": x.state.value, "stage": x.stage.value,
         "priority": x.priority, "depends_on": task_deps(x),
@@ -117,7 +119,8 @@ def get_workstream(task_id: str, db: Session = Depends(get_session)):  # noqa: C
         layers.append(leftover)
 
     # longest chain by node count
-    dist, prev = {}, {}
+    dist: dict[str | None, int] = {}
+    prev: dict[str | None, str | None] = {}
     for layer in layers:
         for i in layer:
             deps = [e["from"] for e in edges if e["to"] == i]
@@ -126,12 +129,11 @@ def get_workstream(task_id: str, db: Session = Depends(get_session)):  # noqa: C
             else:
                 best = max(deps, key=lambda x: dist.get(x, 1))
                 dist[i], prev[i] = dist.get(best, 1) + 1, best
-    cp_ids = []
-    if dist:
-        end = max(dist, key=dist.get)
-        while end is not None:
-            cp_ids.append(end)
-            end = prev.get(end)
+    cp_ids: list[str | None] = []
+    end: str | None = max(dist, key=lambda k: dist[k]) if dist else None
+    while end is not None:
+        cp_ids.append(end)
+        end = prev.get(end)
         cp_ids.reverse()
 
     blocked = []
@@ -143,7 +145,9 @@ def get_workstream(task_id: str, db: Session = Depends(get_session)):  # noqa: C
         if blocked_deps and not closed(x):
             blocked.append({"id": x.id, "blocked_by": blocked_deps})
 
-    graph = {i: [d for d in task_deps(by_id[i]) if d in ids] for i in ids}
+    graph: dict[str, list[str]] = {
+        i: [d for d in task_deps(by_id[i]) if d in ids] for i in ids if i
+    }
     cycle = detect_cycle(graph)
 
     return {
@@ -199,7 +203,7 @@ def get_task_graph(task_id: str, db: Session = Depends(get_session)):  # noqa: C
         stack.extend(succ.get(cur, []))
     missing = [d for d in task_deps(t) if d not in by_id]
     sub_ids = ancestors | {t.id} | descendants
-    nodes = []
+    nodes: list[dict[str, Any]] = []
     for tid in sub_ids:
         if tid not in by_id:
             continue
@@ -215,7 +219,7 @@ def get_task_graph(task_id: str, db: Session = Depends(get_session)):  # noqa: C
                 edges.append({"from": d, "to": n["id"]})
             elif d not in by_id:
                 miss_edges.append({"from": d, "to": n["id"]})
-    graph = {x.id: task_deps(x) for x in all_tasks}
+    graph: dict[str, list[str]] = {x.id: task_deps(x) for x in all_tasks if x.id}
     cyc = detect_cycle(graph)
     return {
         "id": t.id,

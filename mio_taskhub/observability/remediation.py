@@ -3,6 +3,7 @@ import os
 import time
 
 from sqlalchemy import text
+from sqlmodel import col
 
 from mio_taskhub.db import engine
 
@@ -107,7 +108,7 @@ class RemediationEngine:
                     runs = session.exec(
                         select(Run).where(
                             Run.task_id == task_id,
-                            Run.state.in_([RunState.CLAIMED, RunState.RUNNING]),
+                            col(Run.state).in_([RunState.CLAIMED, RunState.RUNNING]),
                         )
                     ).all()
                     for r in runs:

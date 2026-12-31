@@ -25,6 +25,8 @@ import subprocess
 from dataclasses import dataclass, field
 from typing import Any
 
+from sqlmodel import col
+
 # git 子进程超时（秒）。超时按 fail-open 跳过判定。
 GIT_TIMEOUT_SEC = 5
 # 变更文件路径列表上限（超出截断，不影响判定）。
@@ -367,7 +369,7 @@ def _has_concurrent_run(db, task) -> bool:
         n = db.exec(
             select(Run).where(
                 Run.task_id == sib_id,
-                Run.state.in_(states),
+                col(Run.state).in_(states),
             )
         ).all()
         if n:
@@ -376,7 +378,7 @@ def _has_concurrent_run(db, task) -> bool:
     same_task = db.exec(
         select(Run).where(
             Run.task_id == task.id,
-            Run.state.in_(states),
+            col(Run.state).in_(states),
         )
     ).all()
     return len(same_task) > 1

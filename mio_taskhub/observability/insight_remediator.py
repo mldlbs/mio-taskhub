@@ -23,7 +23,7 @@ import logging
 import os
 import pathlib
 
-from sqlmodel import Session, select, text
+from sqlmodel import Session, col, select, text
 
 from mio_taskhub.db import engine
 from mio_taskhub.models import Task, TaskStage, TaskState
@@ -183,7 +183,7 @@ class InsightsRemediator:
             recent = db.exec(
                 select(Task)
                 .where(Task.title == title)
-                .order_by(Task.created_at.desc())
+                .order_by(col(Task.created_at).desc())
                 .limit(5)
             ).all()
             for task in recent:

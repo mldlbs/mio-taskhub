@@ -42,7 +42,7 @@ def _status_val(s) -> str:
     return s.value if hasattr(s, "value") else str(s)
 
 
-def _action_for(cur: str, suggested: str, idea) -> dict | None:
+def _action_for(cur: str, suggested: str | None, idea) -> dict | None:
     """算出当前可执行的下一步（多步目标给相邻一步；无路可走 → None）。"""
     if not suggested or cur == suggested:
         return None
@@ -257,7 +257,7 @@ def mio_experience_pending(project: str = Query(""),
 
 
 @router.post("/experience/{record_id}/confirm")
-def mio_experience_confirm(record_id: str, body: ConfirmBody = None):
+def mio_experience_confirm(record_id: str, body: ConfirmBody = None):  # type: ignore[assignment]
     """人工确认一条 pending 经验。
 
     只对 outcomeImproved=true 的 success 来源开放：失败来源返回 409，

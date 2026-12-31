@@ -1,9 +1,10 @@
 import threading
 import uuid
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.exc import IntegrityError
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 
 from mio_taskhub import mio_runtime
 from mio_taskhub.db import get_session
@@ -41,7 +42,7 @@ def _validate_json_field(field: str, value):
 
 def _collect_new_fields(body: dict) -> dict:
     """从请求体收集 P0/P1 新字段并校验类型（strings → str，JSON 字段必须是 list）。"""
-    out = {}
+    out: dict[str, Any] = {}
     for f in IDEA_STR_FIELDS:
         if f in body and body[f] is not None:
             out[f] = str(body[f])
@@ -116,10 +117,10 @@ def _apply_assumption_entry_diff(i: Idea, body: dict, diff: dict) -> None:
             cur.append(new_entry)
         else:
             if isinstance(val, dict):
-                new_entry = dict(old)
+                new_entry = dict(old or {})
                 new_entry.update(val)
             else:
-                new_entry = dict(old)
+                new_entry = dict(old or {})
                 new_entry["text"] = val
             cur[idx] = new_entry
         diff[key] = {"old": old, "new": new_entry}
@@ -130,8 +131,8 @@ def _get_next_adr_number(db: Session) -> int:
     """获取下一个 ADR 序号"""
     result = db.exec(
         select(Idea.adr_number)
-        .where(Idea.adr_number.is_not(None))
-        .order_by(Idea.adr_number.desc())
+        .where(col(Idea.adr_number).is_not(None))
+        .order_by(col(Idea.adr_number).desc())
     ).first()
     if result is None:
         return 1
@@ -193,7 +194,7 @@ def list_ideas(
             q = q.where(Idea.adr_status == IdeaStatus(adr_status))
         except ValueError:
             raise HTTPException(400, f"invalid adr_status: {adr_status}") from None
-    rows = db.exec(q.order_by(Idea.updated_at.desc())).all()
+    rows = db.exec(q.order_by(col(Idea.updated_at).desc())).all()
     return {"count": len(rows), "ideas": [_idea_json(i) for i in rows]}
 
 
@@ -414,7 +415,7 @@ def patch_idea_assumption(idea_id: str, hid: str, body: dict, db: Session = Depe
                 break
         if idx < 0:
             raise HTTPException(404, "assumption not found")
-        if all(old.get(k) == v for k, v in patch.items()):
+        if old is not None and all(old.get(k) == v for k, v in patch.items()):
             return _idea_json(i)  # 幂等重放：值全同 → 不 bump 版本、不追加 diff
         new_entry = {**old, **patch}
         cur[idx] = new_entry
@@ -457,7 +458,7 @@ def _upsert_change_tracking_task(i: Idea, diff: dict, db: Session, reason: str =
     existing = db.exec(select(Task).where(
         Task.idea_id == i.id,
         Task.task_kind == TaskKind.CHANGE_TRACKING,
-        Task.state.not_in([TaskState.COMPLETED, TaskState.CANCELLED]),
+        col(Task.state).not_in([TaskState.COMPLETED, TaskState.CANCELLED]),
     )).first()
     title = f"[变更] {i.title} v{i.version}"
     description = _build_description(i, diff, reason)
@@ -489,7 +490,7 @@ def _upsert_change_tracking_task(i: Idea, diff: dict, db: Session, reason: str =
         existing = db.exec(select(Task).where(
             Task.idea_id == i.id,
             Task.task_kind == TaskKind.CHANGE_TRACKING,
-            Task.state.not_in([TaskState.COMPLETED, TaskState.CANCELLED]),
+            col(Task.state).not_in([TaskState.COMPLETED, TaskState.CANCELLED]),
         )).first()
         if existing:
             existing.title = title
@@ -657,7 +658,7 @@ def list_inbox(
     from sqlmodel import select
 
     from mio_taskhub.models import Idea, IdeaStatus
-    q = select(Idea).where(Idea.status == IdeaStatus.INBOX).order_by(Idea.created_at.desc())
+    q = select(Idea).where(Idea.status == IdeaStatus.INBOX).order_by(col(Idea.created_at).desc())
     total = len(db.exec(q).all())
     rows = db.exec(q.offset(offset).limit(limit)).all()
     return {"total": total, "limit": limit, "offset": offset, "ideas": [_idea_json(i) for i in rows]}
@@ -678,6 +679,8 @@ def triage_idea(idea_id: str, body: dict, db: Session = Depends(get_session)):
     if not ok:
         raise HTTPException(404, "idea not found or not in INBOX")
     i = db.get(Idea, idea_id)
+    if i is None:
+        raise HTTPException(404, "idea not found")
     return _idea_json(i)
 
 

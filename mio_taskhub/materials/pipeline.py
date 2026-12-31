@@ -15,7 +15,7 @@ from typing import Any
 
 from sqlalchemy import func
 from sqlalchemy.exc import OperationalError
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 
 from mio_taskhub.db import engine
 from mio_taskhub.env_paths import env_path
@@ -273,7 +273,7 @@ def _accept_draft(session: Session, source: MaterialSource, raw: MaterialRaw,
         primary_count = session.execute(
             select(func.count()).select_from(MaterialWitness).where(
                 MaterialWitness.material_id == material.id,
-                MaterialWitness.is_primary.is_(True),
+                col(MaterialWitness.is_primary).is_(True),
             )
         ).scalar_one()
         witness = MaterialWitness(
@@ -291,14 +291,14 @@ def _accept_draft(session: Session, source: MaterialSource, raw: MaterialRaw,
             occurrence_count=draft.occurrence_count,
             independence_group=(source.independence_group or source.key),
             independence_version=source.independence_version,
-            current_extract_id=extract.id,
+            current_extract_id=extract.id or 0,
             observed_at=raw.observed_at,
         )
         session.add(witness)
         session.flush()
     else:
         # 旧 witness 的 raw 版本与分组快照不改；只移动当前提取指针
-        witness.current_extract_id = extract.id
+        witness.current_extract_id = extract.id or 0
         witness.quote_exact = draft.quote
         witness.locator = locator_json
         witness.occurrence_count = draft.occurrence_count
@@ -509,7 +509,7 @@ def rebuild_source(source_key: str, extractor: Extractor,
             source = _source_or_raise(session, source_key)
             rows = session.exec(
                 select(MaterialRaw).where(MaterialRaw.id > last_id)
-                .order_by(MaterialRaw.id).limit(batch_size)
+                .order_by(col(MaterialRaw.id)).limit(batch_size)
             ).all()
             if not rows:
                 source.rebuild_state = "done"
@@ -522,7 +522,7 @@ def rebuild_source(source_key: str, extractor: Extractor,
             for raw in rows:
                 _extract_raw(session, source, raw, extractor, stats, now, force=True)
 
-            last_id = rows[-1].id
+            last_id = rows[-1].id or last_id
             source.rebuild_cursor = canonical_json({"last_raw_id": last_id})
             source.lock_heartbeat_at = _now()
             source.lock_until = _now() + timedelta(seconds=REBUILD_LOCK_SECONDS)

@@ -12,7 +12,7 @@
 """
 
 from fastapi import APIRouter, Depends, Query
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 
 from mio_taskhub.db import get_session
 from mio_taskhub.hierarchy import claimable_task_clause
@@ -39,7 +39,7 @@ def list_hall(
     本接口不提供领取能力。
     """
     q = select(Task).where(
-        Task.grab_mode.is_(True),
+        col(Task.grab_mode).is_(True),
         Task.state == TaskState.QUEUED,
         Task.stage == TaskStage.READY,
         claimable_task_clause(),
@@ -48,11 +48,11 @@ def list_hall(
     if target_agent_type:
         wanted = [x.strip() for x in target_agent_type.split(",") if x.strip()]
         if wanted:
-            q = q.where(Task.target_agent_type.in_(wanted))
+            q = q.where(col(Task.target_agent_type).in_(wanted))
     if project:
         wanted = [x.strip() for x in project.split(",") if x.strip()]
         if wanted:
-            q = q.where(Task.project.in_(wanted))
+            q = q.where(col(Task.project).in_(wanted))
 
     # 单次 SQL 取回全部行，再在内存里排序（避免多次往返）。
     # 排序：priority desc → created_at asc（沿用既有 claim 的FIFO 语义，不引入新机制）。

@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 
 from mio_taskhub.admin_guard import require_admin
 from mio_taskhub.db import get_session
@@ -36,8 +36,8 @@ def get_cron_tasks(db: Session = Depends(get_session)):
     """List all tasks that have a cron_expr or future run_at."""
     tasks = db.exec(
         select(Task).where(
-            (Task.cron_expr.is_not(None)) | (Task.run_at.is_not(None))
-        ).order_by(Task.priority.desc(), Task.created_at)
+            (col(Task.cron_expr).is_not(None)) | (col(Task.run_at).is_not(None))
+        ).order_by(col(Task.priority).desc(), col(Task.created_at))
     ).all()
     return [
         {

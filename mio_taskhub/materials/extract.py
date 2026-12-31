@@ -271,9 +271,10 @@ def extract_doc_requirement(payload: dict[str, Any], source: Any = None) -> list
             continue
         if len(quote) < 8:
             continue
+        m_fr = _FR_ID.search(quote)
         d = _draft("decision", quote, "text", text,
                    start, end,
-                   title=_FR_ID.search(quote).group(1) if _FR_ID.search(quote) else None,
+                   title=m_fr.group(1) if m_fr else None,
                    scope_key=project, evidence_tier="B")
         if d:
             out.append(d)

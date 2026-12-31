@@ -29,7 +29,7 @@ DISMISS_TTL = timedelta(days=7)
 RISK_TAGS_DEFAULT = ("高风险", "合规", "用户数据", "花钱")
 
 
-def risk_tag_vocab(db: Session = None) -> list:
+def risk_tag_vocab(db: Session | None = None) -> list:
     """高风险词表（FR-20 迁 DB）：env `MIO_IDEA_RISK_TAGS` > DB 配置 > 默认常量。
 
     db 未传时跳过 DB 层（保持 P0 直调语义）；DB 未配置时回落默认常量。
@@ -53,7 +53,7 @@ def next_action_order() -> list:
     return list(DEFAULT_ORDER)
 
 
-def is_high_risk(idea: Idea, db: Session = None) -> bool:
+def is_high_risk(idea: Idea, db: Session | None = None) -> bool:
     tags = [t for t in (idea.tags if isinstance(idea.tags, list) else []) if isinstance(t, str)]
     vocab = risk_tag_vocab(db)
     return any(t in vocab for t in tags)

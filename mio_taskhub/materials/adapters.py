@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from sqlalchemy import func
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 
 from mio_taskhub import mio_runtime
 from mio_taskhub.materials.fingerprint_utils import canonical_json
@@ -383,7 +383,7 @@ def read_history_root_causes(session: Session, *, days: int = 180,
     records: list[RawRecord] = []
     newest: datetime | None = None
     rows = session.exec(
-        select(HistoryEvent).where(HistoryEvent.payload.like("%root_cause%"))
+        select(HistoryEvent).where(col(HistoryEvent.payload).like("%root_cause%"))
     ).all()
     for h in rows:
         at = parse_utc(h.at)

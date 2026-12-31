@@ -3,10 +3,11 @@ import os
 import secrets
 import uuid
 from datetime import timezone
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 
 from mio_taskhub import path_guard
 from mio_taskhub.api.claim import claim_for
@@ -173,7 +174,7 @@ def create_task(body: dict, request: Request, db: Session = Depends(get_session)
         active = db.exec(
             select(Run).where(
                 Run.task_id == parent_id,
-                Run.state.in_([RunState.CLAIMED, RunState.RUNNING]),
+                col(Run.state).in_([RunState.CLAIMED, RunState.RUNNING]),
             )
         ).first()
         if active:
@@ -330,7 +331,7 @@ def list_tasks(state: str | None = None, agent_type: str | None = None, stage: s
             }) from None
         q = q.where(Task.stage == _stage)
     if agent_type:
-        q = q.where((Task.target_agent_type == agent_type) | (Task.target_agent_type.is_(None)))
+        q = q.where((Task.target_agent_type == agent_type) | (col(Task.target_agent_type).is_(None)))
     rows = db.exec(q).all()
     return [
         {"id": r.id, "title": r.title, "state": r.state.value, "stage": r.stage.value,
@@ -366,7 +367,7 @@ def _json_value(value):
 def _children_payload(task_id: str, db: Session) -> dict:
     """父子关系查询（P2a）：子任务列表 + 进度，只读。"""
     rows = db.exec(
-        select(Task).where(Task.parent_id == task_id).order_by(Task.created_at.asc())
+        select(Task).where(Task.parent_id == task_id).order_by(col(Task.created_at).asc())
     ).all()
     children = []
     done = 0
@@ -386,11 +387,11 @@ def _children_payload(task_id: str, db: Session) -> dict:
 
 
 def _task_detail(t: Task, db: Session) -> dict:
-    subtasks = db.exec(select(Subtask).where(Subtask.task_id == t.id).order_by(Subtask.order)).all()
+    subtasks = db.exec(select(Subtask).where(Subtask.task_id == t.id).order_by(col(Subtask.order))).all()
     gitrefs = db.exec(select(GitRef).where(GitRef.task_id == t.id)).all()
-    history = db.exec(select(HistoryEvent).where(HistoryEvent.task_id == t.id).order_by(HistoryEvent.at)).all()
+    history = db.exec(select(HistoryEvent).where(HistoryEvent.task_id == t.id).order_by(col(HistoryEvent.at))).all()
     discussions = db.exec(select(Discussion).where(Discussion.task_id == t.id)).all()
-    runs = db.exec(select(Run).where(Run.task_id == t.id).order_by(Run.started_at.desc())).all()
+    runs = db.exec(select(Run).where(Run.task_id == t.id).order_by(col(Run.started_at).desc())).all()
     def _fmt(dt):
         if dt is None:
             return None
@@ -443,7 +444,7 @@ def _task_detail(t: Task, db: Session) -> dict:
         "completion_run_id": t.completion_run_id,
         "completion_state": ("legacy_done" if (t.stage == TaskStage.DONE and not t.completion_run_id)
                              else ("completed" if t.completion_run_id else "pending")),
-        **_children_payload(t.id, db),
+        **_children_payload(t.id or "", db),
         "schedule_type": t.schedule_type, "run_at": _fmt(t.run_at),
         "cron_expr": t.cron_expr, "est_duration_min": t.est_duration_min,
         "depends_on": task_deps(t), "max_retries": t.max_retries, "attempt": t.attempt,
@@ -625,10 +626,10 @@ def list_discussions(task_id: str, db: Session = Depends(get_session)):
     t = db.get(Task, task_id)
     if not t:
         raise HTTPException(404, "task not found")
-    rows = db.exec(select(Discussion).where(Discussion.task_id == task_id).order_by(Discussion.started_at)).all()
+    rows = db.exec(select(Discussion).where(Discussion.task_id == task_id).order_by(col(Discussion.started_at))).all()
     out = []
     for d in rows:
-        msgs = db.exec(select(DiscussionMessage).where(DiscussionMessage.discussion_id == d.id).order_by(DiscussionMessage.at)).all()
+        msgs = db.exec(select(DiscussionMessage).where(DiscussionMessage.discussion_id == d.id).order_by(col(DiscussionMessage.at))).all()
         out.append({
             "id": d.id, "topic": d.topic, "agent": d.agent, "status": d.status,
             "summary": d.summary, "conclusions": d.conclusions,
@@ -663,7 +664,7 @@ def claim_task(agent: str = Query(...), agent_type: str = Query(None),  # noqa: 
                         "readiness": readiness,
                     }})
     existing = db.exec(
-        select(Run).where(Run.agent_name == agent, Run.state.in_([RunState.CLAIMED, RunState.RUNNING]))
+        select(Run).where(Run.agent_name == agent, col(Run.state).in_([RunState.CLAIMED, RunState.RUNNING]))
     ).first()
     if existing:
         # F-005 第 2 步：幂等续领的 per-run 凭据校验。
@@ -688,8 +689,8 @@ def claim_task(agent: str = Query(...), agent_type: str = Query(None),  # noqa: 
                                 "run_token 参数（首次 claim 响应返回的值）。" % existing.id),
                 }})
         from mio_taskhub.read_evidence import build_claim_context
-        resp = {"id": existing.id, "task_id": existing.task_id, "state": existing.state.value,
-                "agent_name": existing.agent_name}
+        resp: dict[str, Any] = {"id": existing.id, "task_id": existing.task_id, "state": existing.state.value,
+                                "agent_name": existing.agent_name}
         if token_hash and run_token and secrets.compare_digest(run_token_hash(run_token), token_hash):
             resp["run_token"] = run_token
         t_existing = db.get(Task, existing.task_id)
@@ -698,7 +699,7 @@ def claim_task(agent: str = Query(...), agent_type: str = Query(None),  # noqa: 
         # TH-01（FR-3）：幂等领取复用已有决策记录，不重复调用 route。
         try:
             from mio_taskhub.mio_bridge import get_route_decision, route_decision_view
-            row = get_route_decision(db, existing.id)
+            row = get_route_decision(db, existing.id or "")
             view = route_decision_view(row)
             resp["route"] = None if view is None else {
                 "decision_id": view["decision_id"],
@@ -727,7 +728,7 @@ def claim_task(agent: str = Query(...), agent_type: str = Query(None),  # noqa: 
         ag_state = str(getattr(ag.status, "value", ag.status)) if ag is not None else None
         agent_blocked = ag is not None and ag_state != "online"
         agent_reject = None
-        if agent_blocked:
+        if agent_blocked and ag is not None:
             agent_reject = {
                 "code": "claim.agent_not_online",
                 "message": (f"agent「{agent}」当前状态是 {ag_state}，且此部署开启了严格模式"
@@ -792,6 +793,7 @@ def claim_task(agent: str = Query(...), agent_type: str = Query(None),  # noqa: 
             return Response(status_code=204, headers={"X-Claim-Reason": f"agent_{ag_state}"})
         return Response(status_code=204)
     task = db.get(Task, run.task_id)
+    assert task is not None, "claimed run has no task"
     if project and not task.project:
         task.project = project
     if workspace and not task.workspace:
@@ -829,7 +831,7 @@ def confirm_high_risk(task_id: str, body: dict, db: Session = Depends(get_sessio
     if not confirmed_by:
         raise HTTPException(422, "confirmed_by is required")
     latest = db.exec(
-        select(Run).where(Run.task_id == task_id).order_by(Run.started_at.desc())
+        select(Run).where(Run.task_id == task_id).order_by(col(Run.started_at).desc())
     ).first()
     if latest is not None and confirmed_by == (latest.agent_name or "") \
             and os.environ.get("MIO_ALLOW_SELF_CONFIRM") != "1":

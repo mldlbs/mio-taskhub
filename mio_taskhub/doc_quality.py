@@ -13,6 +13,7 @@
 """
 
 import re
+from typing import Any
 
 # kind -> 质量规格；未列入的 kind 无质量校验（quality=None）
 #   sections: 必需 H2 章节标题（子串匹配，忽略编号）——缺失记 error（阻断状态推进）
@@ -20,7 +21,7 @@ import re
 #   recommended: 建议 H2 章节标题——缺失记 warn（不阻断，但计入评分）
 #   min_table_rows: {章节标题子串: 最少数据行数}
 #   detail_rule: 明细单元完整性（如「接口契约的每个接口」必须写全子块）
-QUALITY_SPEC = {
+QUALITY_SPEC: dict[str, dict[str, Any]] = {
     'requirement': {
         'sections': ['文档信息', '背景与问题', '目标与非目标', '功能需求', '非功能需求',
                      '待拍板决策', '风险假设'],
@@ -531,7 +532,7 @@ def _attach_hints(kind: str, issues):
     return [f'{msg}（修法：{_hint_for(kind, msg)}）' for msg in issues]
 
 
-def check_content(kind: str, content, ws_dir=None) -> dict:  # noqa: C901, PLR0912
+def check_content(kind: str, content, ws_dir=None) -> dict[str, Any] | None:  # noqa: C901, PLR0912
     """校验一份文档内容，返回 {score, errors, warns, todo_left}（均含修法提示）。
 
     content 为 None（文件缺失）时返回单条 error。
@@ -674,7 +675,7 @@ def check_content(kind: str, content, ws_dir=None) -> dict:  # noqa: C901, PLR09
             'warns': _attach_hints(kind, warns), 'todo_left': todo_left}
 
 
-def revision_prompt(kind: str, content, quality: dict) -> str:
+def revision_prompt(kind: str, content, quality: dict) -> str | None:
     """把质量结果反哺成可执行的修订指令——写的人（agent 或人）直接照做重写。
 
     产出一段 markdown：问题清单（带修法）+ 保留范围说明 + 完成标准。

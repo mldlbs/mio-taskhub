@@ -81,7 +81,7 @@ def _load_material(base: Path, date: str) -> dict:
     return out
 
 
-def _call_llm(system: str, user: str) -> dict:
+def _call_llm(system: str, user: str) -> tuple[dict, float]:
     """进程内直调 LLM（显式触发、显式报错）。"""
     c = mio_runtime.llm_config()
     if not (c["apiUrl"] and c["apiKey"]):

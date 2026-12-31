@@ -23,6 +23,7 @@ import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 from mio_taskhub.atomic import atomic_write_text
 from mio_taskhub.scheduling.scheduler import Scheduler
@@ -247,7 +248,7 @@ def observer_start() -> dict:
       分离子进程托管（CREATE_NO_WINDOW + 日志重定向 MIO_HOME/research_serve.log）
       并记录 research_hub.json 供 research_state 探测。
     """
-    out = {"observer": observer_state(), "research": research_state(), "started": []}
+    out: dict[str, Any] = {"observer": observer_state(), "research": research_state(), "started": []}
     if not out["observer"]["running"]:
         r = run_mio(["observe", "--start"], timeout=30.0)
         out["started"].append("observer")

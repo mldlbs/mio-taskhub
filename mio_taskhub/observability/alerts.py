@@ -258,7 +258,7 @@ class AlertManager:
             currently_active = {n for n in new_alerts if new_alerts[n].active}
 
             # Collect audit events (no DB writes under lock)
-            audit_events = []
+            audit_events: list[tuple[str, str, str, str, float | None, None]] = []
             for name in currently_active - previously_active:
                 a = new_alerts[name]
                 audit_events.append(("fire", name, a.severity, a.message, a.value, None))
