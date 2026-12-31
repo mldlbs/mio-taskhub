@@ -38,8 +38,8 @@ def _run_git(*args: str) -> bool:
     """执行 git 命令，返回是否成功"""
     start = time.perf_counter()
     try:
-        result = subprocess.run(
-            ["git", *list(args)],
+        result = subprocess.run(  # noqa: S603
+            ["git", *list(args)],  # noqa: S607
             capture_output=True,
             text=True,
             encoding='utf-8',

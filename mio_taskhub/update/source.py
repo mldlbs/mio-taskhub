@@ -36,7 +36,7 @@ def _direct_opener():
 
 
 def _default_opener(url: str, timeout: float = 10.0) -> bytes:
-    req = urllib.request.Request(url, headers={"User-Agent": "mio-taskhub-updater"})
+    req = urllib.request.Request(url, headers={"User-Agent": "mio-taskhub-updater"})  # noqa: S310
     with _direct_opener().open(req, timeout=timeout) as resp:
         return resp.read()
 

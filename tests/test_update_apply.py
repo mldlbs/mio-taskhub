@@ -220,7 +220,7 @@ def test_list_and_purge_processes_under(tmp_path):
         pytest.skip("ping.exe 不可用")
     exe = tmp_path / "lingering.exe"
     shutil.copy2(src, exe)
-    proc = subprocess.Popen([str(exe), "-t", "127.0.0.1"],
+    proc = subprocess.Popen([str(exe), "-t", "127.0.0.1"],  # noqa: S603
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         # CI 上进程刚启动时 psutil 可能尚未取到 exe 映像路径，轮询至多 8s（T4.3）

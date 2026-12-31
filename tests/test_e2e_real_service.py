@@ -57,7 +57,7 @@ class RealServer:
         env["MIO_OBSERVER_AUTOSTART"] = "0"      # 不起观测台
         env["MIO_TASKHUB_RATE_LIMIT"] = "100000"  # 压测不触发限流
         env["MIO_HOME"] = os.path.join(self.datadir, "mio_missing")
-        self.proc = subprocess.Popen(
+        self.proc = subprocess.Popen(  # noqa: S603
             [PY, "-m", "uvicorn", "mio_taskhub.main:app",
              "--host", "127.0.0.1", "--port", str(self.port), "--log-level", "warning"],
             cwd=str(ROOT), env=env,
@@ -73,7 +73,7 @@ class RealServer:
                 raise RuntimeError(f"server exited early rc={self.proc.returncode}")
             try:
                 # 健康检查在根路径 /healthz（不在 /api/v1 下）
-                urllib.request.urlopen(self.root + "/healthz", timeout=5).read()
+                urllib.request.urlopen(self.root + "/healthz", timeout=5).read()  # noqa: S310
                 return
             except Exception:
                 time.sleep(0.3)
@@ -91,9 +91,9 @@ class RealServer:
     def _req(self, method, path, body=None, timeout=30):
         url = self.base + path
         data = json.dumps(body).encode("utf-8") if body is not None else None
-        req = urllib.request.Request(url, data=data, method=method)
+        req = urllib.request.Request(url, data=data, method=method)  # noqa: S310
         req.add_header("Content-Type", "application/json; charset=utf-8")
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310
             raw = resp.read().decode("utf-8")
             return resp.status, (json.loads(raw) if raw else None)
 

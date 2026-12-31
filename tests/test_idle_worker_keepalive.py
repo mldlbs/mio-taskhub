@@ -58,7 +58,7 @@ def test_idle_worker_registers_and_keepalives(tmp_path):
     env = dict(__import__("os").environ)
     env["MIO_TASKHUB_URL"] = f"http://127.0.0.1:{port}/api/v1"
     env["IDLE_KEEPALIVE_SECONDS"] = "1"  # 缩短（源码默认 60）
-    p = subprocess.Popen(
+    p = subprocess.Popen(  # noqa: S603
         [sys.executable, str(IDLE), "w", "--interval", "0.3",
          "--idle-timeout", "20", "--project", ""],
         cwd=str(REPO), env=env,

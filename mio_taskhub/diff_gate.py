@@ -113,8 +113,8 @@ class Verdict:
 
 def _git(workspace: str, *args: str) -> tuple[int, str, str]:
     """只读执行 git。返回 (returncode, stdout, stderr)。超时不吞异常。"""
-    proc = subprocess.run(
-        ["git", *args],
+    proc = subprocess.run(  # noqa: S603
+        ["git", *args],  # noqa: S607
         cwd=workspace,
         capture_output=True,
         text=True,

@@ -405,8 +405,8 @@ def _self_delete_dir(install_dir) -> bool:
         fd, bat = tempfile.mkstemp(suffix=".bat", prefix="mio_uninst_")
         with os.fdopen(fd, "w", encoding="ascii", errors="replace") as f:
             f.write(script)
-        subprocess.Popen(
-            ["cmd", "/c", bat],
+        subprocess.Popen(  # noqa: S603
+            ["cmd", "/c", bat],  # noqa: S607
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             # **cwd 必须指向待删目录之外**：cmd 会继承当前工作目录，
             # 而 cmd 自己占着这个目录 → 它把要删的目录锁住了，

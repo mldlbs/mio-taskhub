@@ -115,7 +115,7 @@ def default_apply_runner(install, zip_path, manifest, hub_pid) -> int:
         # 所在 job 未开 BREAKAWAY_OK 时 CreateProcess 抛 ACCESS_DENIED → OSError → rc=1。
         creation = 0x00000008 | 0x00000200 | 0x01000000
     try:
-        subprocess.Popen(args, cwd=str(spool), creationflags=creation, close_fds=True)
+        subprocess.Popen(args, cwd=str(spool), creationflags=creation, close_fds=True)  # noqa: S603
     except OSError:
         return 1
     _request_exit()

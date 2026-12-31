@@ -32,7 +32,7 @@ router = APIRouter(prefix="/runs", tags=["runs"])
 #   - 带了 token：比对 sha256，不匹配 403 run.token_mismatch
 #   - 没带 token：默认放行（宽松）；`MIO_TASKHUB_RUN_TOKEN_REQUIRED=1` 时
 #     403 run.token_required（强模式；对无 hash 的旧 run 仍放行，无法凭空补发）
-RUN_TOKEN_HEADER = "x-run-token"
+RUN_TOKEN_HEADER = "x-run-token"  # noqa: S105
 
 
 def _run_token_required() -> bool:

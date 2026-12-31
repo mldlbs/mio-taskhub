@@ -17,7 +17,7 @@ def test_redact_nested_secrets(monkeypatch):
     assert "Bearer abcdef" not in text
     assert "sk-abcdefgh1234" not in text
     assert out["nested"].get("ok", True)
-    assert out["list"][1]["password"] == "***"
+    assert out["list"][1]["password"] == "***"  # noqa: S105
 
 
 def test_collect_db_and_log_are_redacted(tmp_path, monkeypatch):

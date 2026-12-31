@@ -43,11 +43,11 @@ def intel_home() -> Path:
 
 def http_json(method: str, url: str, body=None):
     data = json.dumps(body, ensure_ascii=False).encode("utf-8") if body is not None else None
-    req = urllib.request.Request(
+    req = urllib.request.Request(  # noqa: S310
         url, data=data, method=method,
         headers={"Content-Type": "application/json"} if data else {},
     )
-    with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+    with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:  # noqa: S310
         return json.loads(resp.read().decode("utf-8"))
 
 

@@ -71,7 +71,7 @@ def load_json(s):
 
 def git_run(workspace, args, timeout=30):
     try:
-        out = subprocess.run(["git", "-C", workspace, *args],
+        out = subprocess.run(["git", "-C", workspace, *args],  # noqa: S603, S607
                              capture_output=True, text=True, timeout=timeout)
         return out.returncode, out.stdout
     except Exception:

@@ -263,7 +263,7 @@ def test_create_task_rejects_home_workspace():
 
 @pytest.fixture()
 def auth_on():
-    app.state.auth_token = "test-secret"
+    app.state.auth_token = "test-secret"  # noqa: S105
     yield
     app.state.auth_token = ""
 
@@ -479,7 +479,7 @@ def test_admin_tokens_excludes_auth_token(monkeypatch):
     from types import SimpleNamespace
 
     from mio_taskhub.admin_guard import admin_tokens
-    fake = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(auth_token="api-token")))
+    fake = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(auth_token="api-token")))  # noqa: S106
     monkeypatch.setenv("MIO_TASKHUB_ADMIN_TOKEN", "admin-secret")
     assert admin_tokens(fake) == ["admin-secret"]
     monkeypatch.delenv("MIO_TASKHUB_ADMIN_TOKEN", raising=False)
@@ -493,7 +493,7 @@ def test_auth_plus_admin_token_both_headers(tmp_path, monkeypatch):
     """
     monkeypatch.setenv("MIO_TASKHUB_ADMIN_TOKEN", "admin-only-token")
     old = app.state.auth_token
-    app.state.auth_token = "api-access-token"
+    app.state.auth_token = "api-access-token"  # noqa: S105
     try:
         created = client.post("/api/v1/tasks",
                               headers={"Authorization": "Bearer api-access-token"},
@@ -522,7 +522,7 @@ def test_auth_token_is_not_admin_credential(cfg_path, anon_client, monkeypatch):
     """
     monkeypatch.delenv("MIO_TASKHUB_ADMIN_TOKEN", raising=False)
     old = app.state.auth_token
-    app.state.auth_token = "api-access-token"
+    app.state.auth_token = "api-access-token"  # noqa: S105
     try:
         body = {"enabled": False, "agents": []}
         r = anon_client.put("/api/v1/nightrun/config",

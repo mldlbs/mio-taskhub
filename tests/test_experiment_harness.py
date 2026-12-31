@@ -299,7 +299,7 @@ def _run_child(script_args, env_extra, timeout=180):
     for k in ("MIO_READ_GATE", "MIO_RATCHET_DISABLED", "MIO_TASKHUB_DB"):
         env.pop(k, None)
     env.update(env_extra)
-    return subprocess.run([PY, str(HARNESS / "run_m.py"), *script_args],
+    return subprocess.run([PY, str(HARNESS / "run_m.py"), *script_args],  # noqa: S603
                           cwd=str(REPO), env=env, capture_output=True,
                           text=True, encoding="utf-8", errors="replace", timeout=timeout)
 
@@ -383,7 +383,7 @@ def test_compare_runs_empty_is_inconsistent(tmp_path):
 
 
 def test_probe_only_flag_in_run_m_help():
-    proc = subprocess.run([PY, str(HARNESS / "run_m.py"), "--help"],
+    proc = subprocess.run([PY, str(HARNESS / "run_m.py"), "--help"],  # noqa: S603
                           cwd=str(REPO), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
     assert proc.returncode == 0
     assert "--probe-only" in proc.stdout
@@ -394,7 +394,7 @@ def test_probe_only_flag_in_run_m_help():
 def test_run_m_help_and_summarize_help():
     for script, extra in (("run_m.py", ["--help"]), ("summarize.py", ["--help"]),
                           ("run_b.py", ["--help"])):
-        proc = subprocess.run([PY, str(HARNESS / script), *extra],
+        proc = subprocess.run([PY, str(HARNESS / script), *extra],  # noqa: S603
                               cwd=str(REPO), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
         assert proc.returncode == 0, f"{script} --help failed: {proc.stderr}"
         assert proc.stdout.strip(), f"{script} --help 无输出"
@@ -403,7 +403,7 @@ def test_run_m_help_and_summarize_help():
 def test_run_b_refuses_without_allow_flag(tmp_path):
     env = dict(os.environ)
     env["MIO_TASKHUB_DB"] = str(tmp_path / "b.sqlite")
-    proc = subprocess.run([PY, str(HARNESS / "run_b.py"), "--tasks", "2"],
+    proc = subprocess.run([PY, str(HARNESS / "run_b.py"), "--tasks", "2"],  # noqa: S603
                           cwd=str(REPO), env=env, capture_output=True,
                           text=True, encoding="utf-8", errors="replace", timeout=60)
     assert proc.returncode == 6, proc.stderr[-1000:]
@@ -415,7 +415,7 @@ def test_s4b_refused_even_with_allow_flag(tmp_path):
     """S4b 已 defer（T1.5）：即使带 --allow-s4b 也拒绝（P3 未批，H5 用 S4a）。"""
     env = dict(os.environ)
     env["MIO_TASKHUB_DB"] = str(tmp_path / "s4b.sqlite")
-    proc = subprocess.run(
+    proc = subprocess.run(  # noqa: S603
         [PY, str(HARNESS / "run_m.py"), "--_unit", "--scenario", "S4b",
          "--arm", "T", "--replicate", "1", "--seed", "20261010",
          "--db", str(tmp_path / "s4b.sqlite"),
@@ -490,7 +490,7 @@ def test_v1_defer_run_b_refuses_acceptance_cmd(tmp_path):
     """T2.2 验收命令无 --allow-b → exit 6（V1=证据不足，P4 未批）。"""
     env = dict(os.environ)
     env["MIO_TASKHUB_DB"] = str(tmp_path / "v1.sqlite")
-    proc = subprocess.run(
+    proc = subprocess.run(  # noqa: S603
         [PY, str(HARNESS / "run_b.py"), "--tasks", "60", "--assign", "seed=20261010"],
         cwd=str(REPO), env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
     assert proc.returncode == 6, proc.stderr[-300:]

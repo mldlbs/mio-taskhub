@@ -90,13 +90,13 @@ def _call_llm(system: str, user: str) -> dict:
         "model": c["model"], "temperature": 0.3, "max_tokens": 2500,
         "messages": [{"role": "system", "content": system},
                      {"role": "user", "content": user}]}).encode()
-    req = urllib.request.Request(
+    req = urllib.request.Request(  # noqa: S310
         c["apiUrl"], data=body,
         headers={"Content-Type": "application/json",
                  "Authorization": "Bearer " + c["apiKey"]})
     t0 = time.time()
     try:
-        resp = urllib.request.urlopen(req, timeout=_TIMEOUT_S)
+        resp = urllib.request.urlopen(req, timeout=_TIMEOUT_S)  # noqa: S310
         payload = json.load(resp)
     except urllib.error.HTTPError as e:
         raise HTTPException(502, f"LLM 调用失败: HTTP {e.code} {e.read().decode()[:200]}")

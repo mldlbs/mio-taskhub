@@ -911,7 +911,7 @@ def test_make_setup_script_merges_and_verifies(tmp_path):
         zf.writestr("_internal/web/dist/index.html", b"y" * 10)
 
     out = tmp_path / "merged.exe"
-    r = subprocess.run(
+    r = subprocess.run(  # noqa: S603
         [sys.executable, str(repo / "scripts" / "make_setup.py"),
          "--setup", str(setup), "--payload", str(payload),
          "--out", str(out), "--verify"],

@@ -53,7 +53,7 @@ def create_shortcut(link_path, target, arguments="", working_dir=None,
     import base64
     encoded = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
     try:
-        proc = subprocess.run(
+        proc = subprocess.run(  # noqa: S603
             [_powershell(), "-NoProfile", "-NonInteractive", "-ExecutionPolicy",
              "Bypass", "-EncodedCommand", encoded],
             capture_output=True, timeout=30,

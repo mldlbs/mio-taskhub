@@ -45,7 +45,7 @@ def _fetch_observer_insights(limit: int = 5, timeout: float = 15.0) -> list:
     if not cli:
         return []
     try:
-        proc = subprocess.run([*cli, "--json", "observer", "insights", "--base-dir", mio_runtime.observer_base_dir()],
+        proc = subprocess.run([*cli, "--json", "observer", "insights", "--base-dir", mio_runtime.observer_base_dir()],  # noqa: S603
                               capture_output=True, text=True,
                               encoding="utf-8", errors="replace", timeout=timeout,
                               creationflags=_CREATE_NO_WINDOW)
@@ -116,7 +116,7 @@ def _generate_ideas(goal: str, context: str, timeout: float = 120.0,  # noqa: C9
     reason = ""
     for _attempt in range(2):
         try:
-            proc = subprocess.run(args, capture_output=True, text=True,
+            proc = subprocess.run(args, capture_output=True, text=True,  # noqa: S603
                                   encoding="utf-8", errors="replace", timeout=timeout,
                                   creationflags=_CREATE_NO_WINDOW)
         except subprocess.TimeoutExpired:

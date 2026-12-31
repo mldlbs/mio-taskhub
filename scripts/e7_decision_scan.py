@@ -28,7 +28,7 @@ EXTERNAL_PAT = re.compile(r"客户|上游|第三方|接口|资料|对接|联调|
 
 
 def _get(path):
-    with urllib.request.urlopen(HUB + path, timeout=30) as r:
+    with urllib.request.urlopen(HUB + path, timeout=30) as r:  # noqa: S310
         return json.loads(r.read().decode("utf-8"))
 
 

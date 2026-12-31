@@ -9,7 +9,7 @@ client = TestClient(app)
 
 @pytest.fixture()
 def auth_on():
-    app.state.auth_token = "test-secret"
+    app.state.auth_token = "test-secret"  # noqa: S105
     yield
     app.state.auth_token = ""
 

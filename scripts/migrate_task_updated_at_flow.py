@@ -51,9 +51,9 @@ def _content_hash(db: Path, conn: sqlite3.Connection | None = None) -> str:
         h.update(table.encode("utf-8"))
         h.update(repr(cols).encode("utf-8"))
         try:
-            rows = conn.execute(f"select * from {table} order by rowid").fetchall()
+            rows = conn.execute(f"select * from {table} order by rowid").fetchall()  # noqa: S608
         except sqlite3.OperationalError:
-            rows = conn.execute(f"select * from {table} order by 1").fetchall()
+            rows = conn.execute(f"select * from {table} order by 1").fetchall()  # noqa: S608
         for row in rows:
             h.update(repr(tuple(row)).encode("utf-8"))
     if own:
@@ -94,7 +94,7 @@ def _table_hashes(db: Path, exclude: str = EXCLUDE_TABLE) -> dict[str, str]:
     for name in names:
         if name == exclude:
             continue
-        rows = conn.execute(f"select * from {name} order by 1").fetchall()
+        rows = conn.execute(f"select * from {name} order by 1").fetchall()  # noqa: S608
         out[name] = hashlib.sha256(repr(rows).encode("utf-8")).hexdigest()
     conn.close()
     return out
@@ -106,7 +106,7 @@ def _row_stats(conn: sqlite3.Connection) -> dict:
     stats = {"rows": count}
     for col in ("state", "stage", "created_at"):
         stats[f"{col}_null"] = (conn.execute(
-            f"select count(*) from task where {col} is null").fetchone()[0]
+            f"select count(*) from task where {col} is null").fetchone()[0]  # noqa: S608
             if col in cols else None)
     stats["updated_at_null"] = (conn.execute(
         "select count(*) from task where updated_at is null").fetchone()[0]
@@ -115,19 +115,19 @@ def _row_stats(conn: sqlite3.Connection) -> dict:
 
 
 def _head() -> str:
-    return subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True,
+    return subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True,  # noqa: S607
                           text=True, timeout=10).stdout.strip()
 
 
 def _dirty() -> bool:
-    status = subprocess.run(["git", "status", "--porcelain"], capture_output=True,
+    status = subprocess.run(["git", "status", "--porcelain"], capture_output=True,  # noqa: S607
                             text=True, timeout=10).stdout
     return bool(status.strip())
 
 
 def _fetch_reviews(hub: str, task_id: str) -> list:
     url = f"{hub.rstrip('/')}/api/v1/tasks/{task_id}/reviews"
-    with urllib.request.urlopen(url, timeout=15) as resp:
+    with urllib.request.urlopen(url, timeout=15) as resp:  # noqa: S310
         return json.loads(resp.read().decode("utf-8"))
 
 
@@ -188,7 +188,7 @@ def app_read(db: Path) -> tuple[bool, str]:
     )
     env = os.environ.copy()
     env["MIO_TASKHUB_DB"] = str(db)
-    proc = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env,
+    proc = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env,  # noqa: S603
                           capture_output=True, text=True, timeout=120)
     if proc.returncode != 0:
         return False, (proc.stderr or proc.stdout)[-500:]

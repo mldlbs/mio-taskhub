@@ -223,7 +223,7 @@ def test_ingest_lifecycle_idempotent(tmp_path):
            "MIO_TASKHUB_DB": str(db),
            "PYTHONPATH": str(Path(__file__).resolve().parent.parent)}
     def run(*a):
-        return subprocess.run(
+        return subprocess.run(  # noqa: S603
             [sys.executable, str(SCRIPT), *a],
             capture_output=True, text=True, env=env, timeout=60)
 

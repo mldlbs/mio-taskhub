@@ -62,7 +62,7 @@ class RemediationEngine:
                             AND (julianday('now') - julianday(r.last_heartbeat)) * 1440.0 < :minutes
                       )
                     ORDER BY age_minutes DESC
-                """), {"minutes": minutes})
+                """), {"minutes": minutes})  # noqa: S608
                 actions = []
                 for row in result:
                     task = dict(row._mapping)

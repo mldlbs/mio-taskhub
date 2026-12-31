@@ -27,7 +27,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def _run(cmd, cwd=ROOT, timeout=300):
-    return subprocess.run(cmd, cwd=str(cwd), capture_output=True, text=True,
+    return subprocess.run(cmd, cwd=str(cwd), capture_output=True, text=True,  # noqa: S603
                           encoding="utf-8", errors="replace", timeout=timeout)
 
 

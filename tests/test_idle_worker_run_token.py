@@ -16,7 +16,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 IDLE = REPO / "packaging" / "idle_worker.py"
 
-TOKEN = "run-token-e2e-123"
+TOKEN = "run-token-e2e-123"  # noqa: S105
 
 
 def test_source_carries_run_token():
@@ -75,7 +75,7 @@ def test_idle_worker_sends_run_token_headers(tmp_path):
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     env = dict(os.environ)
     env["MIO_TASKHUB_URL"] = f"http://127.0.0.1:{port}/api/v1"
-    p = subprocess.Popen(
+    p = subprocess.Popen(  # noqa: S603
         [sys.executable, str(IDLE), "w", "--once"],
         cwd=str(REPO), env=env,
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,

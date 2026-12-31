@@ -35,7 +35,7 @@ import secrets
 from fastapi import HTTPException, Request
 
 ADMIN_HEADER = "x-taskhub-admin"
-ADMIN_TOKEN_HEADER = "x-taskhub-admin-token"
+ADMIN_TOKEN_HEADER = "x-taskhub-admin-token"  # noqa: S105
 
 _LOOPBACK = {"127.0.0.1", "::1", "localhost", "testclient"}
 

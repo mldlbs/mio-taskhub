@@ -28,7 +28,7 @@ def fetch_required(token: str, repo: str, branch: str) -> set[str]:
         "User-Agent": "mio-taskhub-gate-audit",
         "X-GitHub-Api-Version": "2022-11-28",
     })
-    with urllib.request.urlopen(req, timeout=20) as resp:
+    with urllib.request.urlopen(req, timeout=20) as resp:  # noqa: S310
         data = json.loads(resp.read().decode("utf-8"))
     contexts = set(data.get("contexts") or [])
     for check in data.get("checks") or []:

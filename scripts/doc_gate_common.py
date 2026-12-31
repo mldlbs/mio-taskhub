@@ -42,7 +42,7 @@ def run_git(*args):
     # Windows 下 text=True 默认按 locale（GBK）解码，git 的 UTF-8 中文输出会抛
     # UnicodeDecodeError（reader 线程炸掉 → p.stdout=None → 钩子崩溃误拦 push，
     # 2026-09-27 实测）。显式按 UTF-8 解码，坏字节替换不中断。
-    return subprocess.run(["git", *args], capture_output=True, text=True,
+    return subprocess.run(["git", *args], capture_output=True, text=True,  # noqa: S603, S607
                           encoding="utf-8", errors="replace")
 
 
@@ -76,8 +76,8 @@ def resolve_task_id(branch=None):
 
 def fetch_json(path):
     url = HUB_BASE + path
-    req = urllib.request.Request(url, headers={"Accept": "application/json"})
-    with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+    req = urllib.request.Request(url, headers={"Accept": "application/json"})  # noqa: S310
+    with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:  # noqa: S310
         return json.loads(resp.read().decode("utf-8"))
 
 

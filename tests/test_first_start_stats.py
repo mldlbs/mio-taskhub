@@ -139,12 +139,12 @@ def test_cli_min_n_gate(tmp_path):
     finally:
         conn.close()
     # n=3 < min-n=100 → exit 1
-    proc = subprocess.run([PY, str(SCRIPT), "--db", str(db), "--min-n", "100"],
+    proc = subprocess.run([PY, str(SCRIPT), "--db", str(db), "--min-n", "100"],  # noqa: S603
                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
     assert proc.returncode == 1, proc.stderr
     assert "FAIL" in proc.stderr
     # min-n=3 → exit 0
-    proc2 = subprocess.run([PY, str(SCRIPT), "--db", str(db), "--min-n", "3", "--json"],
+    proc2 = subprocess.run([PY, str(SCRIPT), "--db", str(db), "--min-n", "3", "--json"],  # noqa: S603
                            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
     assert proc2.returncode == 0, proc2.stderr
     data = json.loads(proc2.stdout)
@@ -157,7 +157,7 @@ def test_cli_real_db_smoke():
     db = Path.home() / ".mio_taskhub" / "taskhub.db"
     if not db.exists():
         pytest.skip("real db not found")
-    proc = subprocess.run([PY, str(SCRIPT), "--db", str(db), "--json"],
+    proc = subprocess.run([PY, str(SCRIPT), "--db", str(db), "--json"],  # noqa: S603
                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
     assert proc.returncode in (0, 1), proc.stderr
     data = json.loads(proc.stdout)

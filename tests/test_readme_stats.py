@@ -9,7 +9,7 @@ SCRIPT = REPO / "scripts" / "gen_readme_stats.py"
 
 
 def _run(*args):
-    return subprocess.run(
+    return subprocess.run(  # noqa: S603
         [sys.executable, str(SCRIPT), *args],
         capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=REPO,
     )
@@ -18,7 +18,7 @@ def _run(*args):
 def test_license_tracked():
     """LICENSE 入库且为 MIT。"""
     r = subprocess.run(
-        ["git", "ls-files", "LICENSE"],
+        ["git", "ls-files", "LICENSE"],  # noqa: S607
         capture_output=True, text=True, cwd=REPO,
     )
     assert r.stdout.strip() == "LICENSE"

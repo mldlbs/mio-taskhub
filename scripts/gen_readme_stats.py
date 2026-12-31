@@ -33,7 +33,7 @@ def _tracked_files() -> set:
     import subprocess
     try:
         out = subprocess.run(
-            ["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, timeout=30,
+            ["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, timeout=30,  # noqa: S607
         )
         if out.returncode == 0:
             files = {ln.strip() for ln in out.stdout.splitlines() if ln.strip()}

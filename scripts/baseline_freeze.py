@@ -31,8 +31,8 @@ REPO = Path(__file__).resolve().parent.parent
 
 def git_info(repo: Path) -> dict:
     def _run(*args):
-        return subprocess.run(
-            ["git", *args], cwd=str(repo), capture_output=True,
+        return subprocess.run(  # noqa: S603
+            ["git", *args], cwd=str(repo), capture_output=True,  # noqa: S607
             text=True, encoding="utf-8", errors="replace")
 
     head = _run("rev-parse", "HEAD")
@@ -103,7 +103,7 @@ def _run_pytest_once(repo: Path, pytest_args: str | None = None) -> dict:
                 "--cov=mio_taskhub", "--cov-report=term-missing"]
         if pytest_args:
             argv.extend(pytest_args.split())
-        r = subprocess.run(argv, cwd=str(repo), env=env,
+        r = subprocess.run(argv, cwd=str(repo), env=env,  # noqa: S603
                            capture_output=True, text=True,
                            encoding="utf-8", errors="replace")
         combined = (r.stdout or "") + "\n" + (r.stderr or "")

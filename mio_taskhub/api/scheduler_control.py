@@ -74,7 +74,7 @@ def _node_processes() -> list[dict]:
     """扫描 node.exe 进程，返回 [{pid, cmdline}]。wmic 优先，PowerShell 兜底。"""
     try:
         r = subprocess.run(
-            ["wmic", "process", "where", "name='node.exe'", "get", "ProcessId,CommandLine", "/format:csv"],
+            ["wmic", "process", "where", "name='node.exe'", "get", "ProcessId,CommandLine", "/format:csv"],  # noqa: S607
             capture_output=True, text=True, timeout=15, creationflags=_NO_WINDOW,
         )
         if r.returncode == 0 and r.stdout:
@@ -94,7 +94,7 @@ def _node_processes() -> list[dict]:
     # 兜底：PowerShell Get-CimInstance
     try:
         r = subprocess.run(
-            ["powershell", "-NoProfile", "-Command",
+            ["powershell", "-NoProfile", "-Command",  # noqa: S607
              "Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | "
              "ForEach-Object { \"$($_.ProcessId)`t$($_.CommandLine)\" }"],
             capture_output=True, text=True, timeout=20, creationflags=_NO_WINDOW,
@@ -210,7 +210,7 @@ def scheduler_activate():
                 # 句柄交给子进程长期持有，父进程不可关闭 → SIM115 豁免
                 kwargs["stdout"] = open(log_file, "ab")  # noqa: SIM115
                 kwargs["stderr"] = subprocess.STDOUT
-            p = subprocess.Popen(cmd, **kwargs)
+            p = subprocess.Popen(cmd, **kwargs)  # noqa: S603
             started.append(f"{name} (pid {p.pid})")
         except Exception as e:
             errors.append(f"{name}: {e}")
@@ -221,7 +221,7 @@ def scheduler_activate():
 
 def _kill(pid: int) -> bool:
     try:
-        r = subprocess.run(["taskkill", "/F", "/PID", str(pid)],
+        r = subprocess.run(["taskkill", "/F", "/PID", str(pid)],  # noqa: S603, S607
                            capture_output=True, text=True, timeout=10,
                            creationflags=_NO_WINDOW)
         return r.returncode == 0

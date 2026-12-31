@@ -48,7 +48,7 @@ def document_version(content: str) -> str:
 def task8_of(task_id: str) -> str:
     """从 task_id 取 8 位 hex，用作 RP-id 中段；不足补 0。"""
     m = re.search(r'[0-9a-fA-F]{2,8}', str(task_id))
-    raw = m.group(0) if m else hashlib.md5(str(task_id).encode('utf-8')).hexdigest()
+    raw = m.group(0) if m else hashlib.md5(str(task_id).encode('utf-8')).hexdigest()  # noqa: S324
     return raw.lower().zfill(8)[:8]
 
 

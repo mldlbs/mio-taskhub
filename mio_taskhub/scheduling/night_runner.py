@@ -201,7 +201,7 @@ class NightRunner:
             return {"ok": False, "error": "command not allowed", "hint": str(e), "cmd": cmd}
         try:
             # shell=False + argv：不再经过 cmd.exe，命令串里的 `&`/`|`/`%VAR%` 不再被解释。
-            proc = subprocess.Popen(argv, shell=False, cwd=cwd,
+            proc = subprocess.Popen(argv, shell=False, cwd=cwd,  # noqa: S603
                                     env={**os.environ, "MIO_TASKHUB_URL": api_url},
                                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             self._procs[name] = proc

@@ -117,7 +117,7 @@ class FeedbackReporter(BackgroundWorker):
 
     def _post_http(self, payload: dict) -> bool:
         data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-        req = urllib.request.Request(
+        req = urllib.request.Request(  # noqa: S310
             self.url, data=data,
             # Cloudflare 错误 1010：默认 Python-urllib UA 被拒（2026-12-15 实测 403），
             # 必须带浏览器 UA 才能过边缘节点。
@@ -128,7 +128,7 @@ class FeedbackReporter(BackgroundWorker):
             method="POST",
         )
         try:
-            with urllib.request.urlopen(req, timeout=8) as resp:
+            with urllib.request.urlopen(req, timeout=8) as resp:  # noqa: S310
                 if resp.status != 200:
                     logger.warning("feedback report HTTP %s", resp.status)
                     return False

@@ -31,7 +31,7 @@ def _commit() -> str:
     env = os.environ.get("MIO_CODE_COMMIT", "").strip()
     if env:
         return env
-    return subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT,
+    return subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT,  # noqa: S607
                           capture_output=True, text=True,
                           timeout=10).stdout.strip()
 

@@ -265,7 +265,7 @@ def observer_start() -> dict:
                 with open(log_path, "ab") as fh:
                     base = observer_base_dir()
                     Path(base).mkdir(parents=True, exist_ok=True)
-                    proc = subprocess.Popen(
+                    proc = subprocess.Popen(  # noqa: S603
                         [*list(cmd), "observer", "serve", "--base-dir", base],
                         stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                         creationflags=_CREATE_NO_WINDOW, cwd=str(Path.cwd()))
@@ -648,7 +648,7 @@ def run_mio(args: list[str], timeout: float = 300.0) -> dict:
     if cmd is None:
         return {"ok": False, "code": None, "stdout": "", "stderr": "mio CLI not found"}
     try:
-        r = subprocess.run(cmd + list(args), capture_output=True, text=True,
+        r = subprocess.run(cmd + list(args), capture_output=True, text=True,  # noqa: S603
                            encoding="utf-8", errors="replace", timeout=timeout,
                            creationflags=_CREATE_NO_WINDOW)
         return {"ok": r.returncode == 0, "code": r.returncode,
@@ -747,7 +747,7 @@ def _prefix_candidates() -> list[Path]:
     npm = shutil.which("npm") or shutil.which("npm.cmd")
     if npm:
         try:
-            root = subprocess.run([npm, "root", "-g"], capture_output=True,
+            root = subprocess.run([npm, "root", "-g"], capture_output=True,  # noqa: S603
                                   text=True, timeout=10,
                                   creationflags=_CREATE_NO_WINDOW)
             if root.returncode == 0:

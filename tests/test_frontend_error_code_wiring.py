@@ -82,7 +82,7 @@ def test_behavior_verification_passes():
         pytest.skip("未找到 node，跳过前端行为层断言")
     if not VERIFY_MJS.exists():
         pytest.skip("缺少 web/scripts/verify-error-code.mjs")
-    proc = subprocess.run(
+    proc = subprocess.run(  # noqa: S603
         [node, str(VERIFY_MJS)],
         cwd=str(REPO / "web"),
         capture_output=True,

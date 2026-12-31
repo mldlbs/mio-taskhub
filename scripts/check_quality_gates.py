@@ -6,8 +6,10 @@
 
 三类检查：
   1. security：Ruff S 子集（硬编码凭据/不安全哈希/SQL 注入/URL scheme/subprocess），
-     按规则计数与基线比较。
-  2. cycles：AST 扫描 mio_taskhub 包的 import 环（含函数内延迟导入），按规范化模块对与基线比较。
+     按规则计数与基线比较。同一子集已在 pyproject.toml 主 select 中启用，
+     行内 noqa 仅标注存量；本扫描带 --ignore-noqa，新增豁免也不能绕过棘轮。
+  2. cycles：AST 扫描 mio_taskhub 包的 import 环（含函数内延迟导入与相对导入），
+     按规范化模块对与基线比较。
   3. types：仅对相对 merge-base 新增的 .py 文件跑 mypy（--follow-imports=skip），
      存量文件不查（480 处历史错误不翻旧账）。
 
@@ -43,6 +45,7 @@ PY_PKG = ROOT / "mio_taskhub"
 
 # 安全规则子集：只保留能指向真实漏洞的类别；
 # S110/S112（吞异常）等风格项由 Ruff 主 select 的 B 规则覆盖，不在此重复。
+# 与 pyproject.toml [tool.ruff.lint].select 中的 S 条目同步。
 SECURITY_RULES = "S105,S106,S107,S324,S608,S310,S603,S607"
 
 # mypy 只查新增文件，这几类错误码视为「类型安全硬伤」；其余（如 untyped 相关）放行。
@@ -64,8 +67,8 @@ def _ruff_exe() -> str:
 
 def scan_security() -> tuple[Counter, dict[str, list[str]]]:
     """返回 (按规则计数, 规则→位置列表)。"""
-    proc = subprocess.run(
-        [_ruff_exe(), "check", "--no-cache", "--select", SECURITY_RULES,
+    proc = subprocess.run(  # noqa: S603
+        [_ruff_exe(), "check", "--no-cache", "--ignore-noqa", "--select", SECURITY_RULES,
          "--output-format", "json", "mio_taskhub", "scripts", "tests"],
         cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace",
     )
@@ -92,11 +95,17 @@ def _module_name(path: Path) -> str:
     return "mio_taskhub" + ("." + ".".join(parts) if parts else "")
 
 
-def _imports_of(tree: ast.AST) -> set[str]:
-    """从 AST 提取 mio_taskhub 内部依赖的模块名。"""
+def _imports_of(tree: ast.AST, module: str) -> set[str]:
+    """从 AST 提取 mio_taskhub 内部依赖的模块名（含相对导入）。"""
     deps: set[str] = set()
     for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and node.module and node.module.startswith("mio_taskhub"):
+        if isinstance(node, ast.ImportFrom) and node.level:
+            base = module.rsplit(".", node.level)[0]
+            if node.module:
+                deps.add(f"{base}.{node.module}")
+            else:
+                deps.update(f"{base}.{a.name}" for a in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module and node.module.startswith("mio_taskhub"):
             deps.add(node.module)
             # from mio_taskhub import api 中的 api 也可能是子模块，
             # 只看 node.module 会漏掉这类环。
@@ -137,7 +146,7 @@ def scan_cycles() -> set[str]:
             tree = ast.parse(path.read_text(encoding="utf-8-sig", errors="replace"))
         except SyntaxError:
             continue
-        edges[name] = _imports_of(tree)
+        edges[name] = _imports_of(tree, name)
 
     # 可达性传递闭包 + 互达判定：结果只依赖图结构，不受遍历起点顺序影响。
     # （早先用 DFS visiting 栈判定会随起点顺序漏报，基线不可复现。）
@@ -155,7 +164,7 @@ def scan_cycles() -> set[str]:
 def new_python_files() -> list[str]:
     """相对 merge-base 新增的 .py 文件；无 git 或无法判定则返回空。"""
     def run(args: list[str]) -> str:
-        p = subprocess.run(args, cwd=ROOT, capture_output=True, text=True,
+        p = subprocess.run(args, cwd=ROOT, capture_output=True, text=True,  # noqa: S603
                            encoding="utf-8", errors="replace")
         return p.stdout.strip() if p.returncode == 0 else ""
 
@@ -180,7 +189,7 @@ def scan_types(files: list[str]) -> tuple[list[str], str | None]:
     exe = sys.executable  # CI 用系统 python；本地用 .venv/Scripts/python.exe
     cmd = [exe, "-m", "mypy",
            "--ignore-missing-imports", "--follow-imports=skip", "--no-error-summary", *files]
-    proc = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True,
+    proc = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True,  # noqa: S603
                           encoding="utf-8", errors="replace")
     if "No module named mypy" in proc.stderr or (proc.returncode == 1 and not proc.stdout.strip()):
         return [], "mypy 未安装：请 pip install -e '.[dev]'"

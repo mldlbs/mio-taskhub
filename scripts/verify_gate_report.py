@@ -25,7 +25,7 @@ def _fingerprint(report: dict) -> str:
 
 def _head() -> str:
     try:
-        return subprocess.run(["git", "rev-parse", "HEAD"],
+        return subprocess.run(["git", "rev-parse", "HEAD"],  # noqa: S607
                               capture_output=True, text=True,
                               timeout=10).stdout.strip()
     except Exception:

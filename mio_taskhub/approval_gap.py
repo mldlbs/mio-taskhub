@@ -373,7 +373,7 @@ def _git_branch(ws: str) -> str | None:
         return None
     try:
         cp = subprocess.run(
-            ['git', 'rev-parse', '--abbrev-ref', 'HEAD'],
+            ['git', 'rev-parse', '--abbrev-ref', 'HEAD'],  # noqa: S607
             cwd=ws, capture_output=True, text=True, timeout=3, check=False,
         )
     except Exception:

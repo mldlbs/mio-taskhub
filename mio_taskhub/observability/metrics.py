@@ -312,7 +312,7 @@ def render_metrics() -> str:  # noqa: C901, PLR0912, PLR0915
                 WHERE state IN ('COMPLETED', 'FAILED', 'CANCELLED')
                   AND julianday('now') - julianday(COALESCE(last_transition_at, created_at)) <= {win}
                   {monitor_filter}
-            """)).first()
+            """)).first()  # noqa: S608
             if rate_rows and rate_rows[3] and rate_rows[3] > 0:
                 completed, failed, cancelled, total = rate_rows
                 completed = completed or 0
@@ -350,7 +350,7 @@ def render_metrics() -> str:  # noqa: C901, PLR0912, PLR0915
                   AND julianday('now') - julianday(COALESCE(last_transition_at, created_at)) <= {win}
                   AND labels IS NOT NULL
                   AND (labels LIKE '%insight-auto%' OR labels LIKE '%insight-followup%')
-            """)).first()
+            """)).first()  # noqa: S608
             m_completed = (monitoring_rows[0] if monitoring_rows else 0) or 0
             m_failed = (monitoring_rows[1] if monitoring_rows else 0) or 0
             m_attempted = m_completed + m_failed
@@ -372,7 +372,7 @@ def render_metrics() -> str:  # noqa: C901, PLR0912, PLR0915
                   AND COALESCE(labels, '[]') NOT LIKE '%insight-auto%'
                   AND COALESCE(labels, '[]') NOT LIKE '%archived:spinning%'
                   AND COALESCE(labels, '[]') NOT LIKE '%repaired:p1-1%'
-            """)).first()
+            """)).first()  # noqa: S608
             a_completed = (active_rows[0] if active_rows else 0) or 0
             a_failed = (active_rows[1] if active_rows else 0) or 0
             a_attempted = a_completed + a_failed

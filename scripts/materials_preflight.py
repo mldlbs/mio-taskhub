@@ -51,7 +51,7 @@ def _columns(conn: sqlite3.Connection, table: str) -> list[dict[str, Any]]:
 
 def _count(conn: sqlite3.Connection, table: str) -> int | None:
     try:
-        return int(conn.execute(f"select count(*) from '{table}'").fetchone()[0])
+        return int(conn.execute(f"select count(*) from '{table}'").fetchone()[0])  # noqa: S608
     except Exception:
         return None
 
@@ -63,7 +63,7 @@ def _hash_table(conn: sqlite3.Connection, table: str) -> str | None:
             return None
         h = hashlib.sha256()
         quoted = ", ".join('"' + c + '"' for c in cols)
-        query = f"select {quoted} from '{table}' order by rowid"
+        query = f"select {quoted} from '{table}' order by rowid"  # noqa: S608
         for row in conn.execute(query):
             h.update(json.dumps(row, ensure_ascii=False, default=str).encode("utf-8"))
         return h.hexdigest()
@@ -79,8 +79,8 @@ def _process_info() -> list[dict[str, Any]]:
         "Select-Object Id,StartTime,Path | ConvertTo-Json -Compress"
     )
     try:
-        r = subprocess.run(
-            ["powershell", "-NoProfile", "-Command", cmd],
+        r = subprocess.run(  # noqa: S603
+            ["powershell", "-NoProfile", "-Command", cmd],  # noqa: S607
             capture_output=True, text=True, timeout=10,
         )
         raw = (r.stdout or "").strip()

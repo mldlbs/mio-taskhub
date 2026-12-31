@@ -47,7 +47,7 @@ def _hash_table(conn: sqlite3.Connection, table: str):
     if not cols:
         return None
     h = hashlib.sha256()
-    query = f"select {', '.join(chr(34)+c+chr(34) for c in cols)} from '{table}' order by rowid"
+    query = f"select {', '.join(chr(34)+c+chr(34) for c in cols)} from '{table}' order by rowid"  # noqa: S608
     for row in conn.execute(query):
         h.update(json.dumps(row, ensure_ascii=False, default=str).encode("utf-8"))
     return h.hexdigest()
@@ -58,7 +58,7 @@ def _snapshot(path: Path) -> dict[str, Any]:
         out = {}
         for t in BUSINESS_TABLES + MATERIAL_TABLES:
             try:
-                rows = int(c.execute(f"select count(*) from '{t}'").fetchone()[0])
+                rows = int(c.execute(f"select count(*) from '{t}'").fetchone()[0])  # noqa: S608
             except Exception:
                 continue
             out[t] = {"rows": rows, "sha256": _hash_table(c, t)}

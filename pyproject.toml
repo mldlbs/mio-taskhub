@@ -75,7 +75,8 @@ exclude_lines = [
 # 运行：ruff check .   自动修复：ruff check --fix
 # ---------------------------------------------------------------------------
 [tool.ruff]
-line-length = 120
+# 与 pycodestyle.max-line-length 统一为 160：中文按显示宽度计 2，120 会误伤正常中文说明文本。
+line-length = 160
 target-version = "py310"
 extend-exclude = [
     "web",               # 前端走 ESLint
@@ -97,6 +98,9 @@ select = [
     "SIM",  # flake8-simplify
     "RUF",  # ruff 自有规则（含 unused noqa）
     "PL",   # pylint 子集（复杂度硬上限见下方参数）
+    # 安全子集与 check_quality_gates.py 的 SECURITY_RULES 同步；
+    # 行内 noqa 只用于标注存量，不能绕过质量门禁（后者以 --ignore-noqa 计数）。
+    "S105", "S106", "S107", "S324", "S608", "S310", "S603", "S607",
 ]
 ignore = [
     # 中文标点（全角引号/冒号/括号）被误判为 confusable，本库注释与提示词为中文
@@ -125,7 +129,6 @@ ignore = [
 [tool.ruff.lint.mccabe]
 max-complexity = 12
 
-# E501 实际上限 160：中文按显示宽度计 2，120 会惩罚正常中文说明文本；
 # mcp_server.py / main.py 为 MCP 提示词与内嵌 HTML/JS，文本不可机械换行，单独豁免
 [tool.ruff.lint.pycodestyle]
 max-line-length = 160
@@ -134,7 +137,6 @@ max-line-length = 160
 max-branches = 20      # 棘轮基线（当前峰值≈19），后续只升不降
 max-statements = 90    # 棘轮基线
 max-returns = 12       # 棘轮基线
-max-args = 12
 
 [tool.ruff.lint.per-file-ignores]
 "mio_taskhub/mcp_server.py" = ["E501"]   # MCP 提示词文本，内容不可换行
@@ -144,4 +146,3 @@ max-args = 12
     "E501",      # 测试内长断言/长注释
     "PLR0912", "PLR0915", "PLR0911",  # 测试用例允许长流程
 ]
-"scripts/**" = ["E402", "PLR2004"]       # 入口脚本常有路径设置后再导入

@@ -132,14 +132,14 @@ def _check_condition(val: float, condition: str, threshold: float) -> bool:
 
 def _send_webhook(url: str, payload: dict, timeout: int = 10):
     import urllib.request
-    req = urllib.request.Request(
+    req = urllib.request.Request(  # noqa: S310
         url,
         data=json.dumps(payload).encode(),
         headers={"Content-Type": "application/json"},
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310
             return resp.status
     except Exception as e:
         logger.error("Webhook failed: %s", e)
@@ -172,14 +172,14 @@ def _send_dingtalk(webhook_url: str, title: str, text: str):
         "msgtype": "markdown",
         "markdown": {"title": title, "text": text},
     }
-    req = urllib.request.Request(
+    req = urllib.request.Request(  # noqa: S310
         webhook_url,
         data=json.dumps(payload).encode(),
         headers={"Content-Type": "application/json"},
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=10) as resp:
+        with urllib.request.urlopen(req, timeout=10) as resp:  # noqa: S310
             return resp.status
     except Exception as e:
         logger.error("DingTalk failed: %s", e)

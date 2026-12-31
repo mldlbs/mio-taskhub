@@ -37,7 +37,7 @@ def main() -> int:
         }
 
     with sqlite3.connect(f"file:{Path(args.db).as_posix()}?mode=ro", uri=True) as c:
-        counts = {t: int(c.execute(f"select count(*) from '{t}'").fetchone()[0])
+        counts = {t: int(c.execute(f"select count(*) from '{t}'").fetchone()[0])  # noqa: S608
                   for t in MATERIAL if c.execute(
                       "select count(*) from sqlite_master where type='table' and name=?",
                       (t,)).fetchone()[0]}

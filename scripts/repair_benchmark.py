@@ -121,7 +121,7 @@ def _run(repo: Path, test_path: str) -> dict:
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     started = time.time()
     try:
-        proc = subprocess.run(
+        proc = subprocess.run(  # noqa: S603
             [sys.executable, "-m", "pytest", test_path, "-q",
              "-p", "no:cacheprovider"],
             cwd=repo, env=env, capture_output=True, text=True,

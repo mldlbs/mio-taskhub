@@ -21,9 +21,9 @@ def content_hash(path: Path) -> str:
             h.update(table.encode("utf-8"))
             h.update(repr(_columns(conn, table)).encode("utf-8"))
             try:
-                rows = conn.execute(f"select * from {table} order by rowid").fetchall()
+                rows = conn.execute(f"select * from {table} order by rowid").fetchall()  # noqa: S608
             except sqlite3.OperationalError:
-                rows = conn.execute(f"select * from {table} order by 1").fetchall()
+                rows = conn.execute(f"select * from {table} order by 1").fetchall()  # noqa: S608
             for row in rows:
                 h.update(repr(tuple(row)).encode("utf-8"))
         return h.hexdigest()

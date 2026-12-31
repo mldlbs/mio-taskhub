@@ -42,7 +42,7 @@ def test_changelog_version_ge_previous():
 def test_git_tag_exists_for_version():
     """T4.1：当前版本号应有对应 tag（在发布提交上打）。"""
     v = _version_py()
-    r = subprocess.run(["git", "tag", "-l"], capture_output=True, text=True, cwd=REPO)
+    r = subprocess.run(["git", "tag", "-l"], capture_output=True, text=True, cwd=REPO)  # noqa: S607
     tags = r.stdout.split()
     if not tags:
         import pytest

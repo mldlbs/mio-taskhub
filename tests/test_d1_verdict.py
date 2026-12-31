@@ -52,7 +52,7 @@ def test_first_start_stats_smoke():
     py = REPO / ".venv" / "Scripts" / "python.exe"
     if not py.exists():
         py = Path(sys.executable)
-    proc = subprocess.run(
+    proc = subprocess.run(  # noqa: S603
         [str(py), str(REPO / "scripts" / "first_start_stats.py"), "--min-n", "100"],
         capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
     # n≥100 → exit 0；DB 不可达 → exit 2；pytest 隔离 n=0 → exit 1（跳过）

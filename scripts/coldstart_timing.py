@@ -29,18 +29,18 @@ API = DEFAULT_BASE.rstrip("/") + "/api/v1"
 
 
 def _get(url: str, timeout: float = 5.0):
-    with urllib.request.urlopen(url, timeout=timeout) as r:
+    with urllib.request.urlopen(url, timeout=timeout) as r:  # noqa: S310
         return r.status, r.read().decode("utf-8")
 
 
 def _post(url: str, body: dict | None = None, timeout: float = 10.0):
     data = json.dumps(body or {}).encode("utf-8")
-    req = urllib.request.Request(
+    req = urllib.request.Request(  # noqa: S310
         url, data=data,
         headers={"Content-Type": "application/json; charset=utf-8"},
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=timeout) as r:
+    with urllib.request.urlopen(req, timeout=timeout) as r:  # noqa: S310
         return r.status, r.read().decode("utf-8")
 
 
@@ -62,14 +62,14 @@ def kill_hub(exe_name: str = "mio-taskhub.exe") -> int:
     """杀掉同名 hub 进程，返回被杀数量。"""
     killed = 0
     try:
-        out = subprocess.run(
-            ["tasklist", "/FI", f"IMAGENAME eq {exe_name}", "/FO", "CSV", "/NH"],
+        out = subprocess.run(  # noqa: S603
+            ["tasklist", "/FI", f"IMAGENAME eq {exe_name}", "/FO", "CSV", "/NH"],  # noqa: S607
             capture_output=True, text=True, timeout=10,
         ).stdout
         for line in out.splitlines():
             parts = [p.strip('"') for p in line.split('","')]
             if len(parts) >= 2 and parts[1].isdigit():
-                subprocess.run(["taskkill", "/PID", parts[1], "/F"],
+                subprocess.run(["taskkill", "/PID", parts[1], "/F"],  # noqa: S603, S607
                                capture_output=True, timeout=10)
                 killed += 1
     except Exception:
@@ -116,7 +116,7 @@ def run_once(exe: str | None, base: str, tag: str, startup_deadline: float,
             kill_hub(Path(exe).name)
             time.sleep(1.0)
         time.perf_counter()
-        proc = subprocess.Popen(
+        proc = subprocess.Popen(  # noqa: S603
             [exe, "hub"],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             cwd=str(Path(exe).parent),

@@ -320,7 +320,7 @@ def test_missing_tables_returns_gate_error(tmp_path):
 
 
 def test_cli_exit_code_nonzero_on_missing_db(tmp_path):
-    proc = subprocess.run(
+    proc = subprocess.run(  # noqa: S603
         [sys.executable, str(ROOT / "scripts" / "materials_gate.py"),
          "--db", str(tmp_path / "missing.db")],
         cwd=ROOT, capture_output=True, text=True)

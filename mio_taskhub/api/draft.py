@@ -163,7 +163,7 @@ def _call_llm(cfg: dict, messages: list, timeout: float = LLM_TIMEOUT):
         "temperature": 0.4,
         "response_format": {"type": "json_object"},
     }
-    req = urllib.request.Request(
+    req = urllib.request.Request(  # noqa: S310
         cfg["apiUrl"],
         data=json.dumps(payload).encode("utf-8"),
         headers={
@@ -173,7 +173,7 @@ def _call_llm(cfg: dict, messages: list, timeout: float = LLM_TIMEOUT):
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310
             body = resp.read().decode("utf-8", errors="replace")
     except urllib.error.HTTPError as e:
         # 不回显上游 body（可能含内部信息）；只报状态码

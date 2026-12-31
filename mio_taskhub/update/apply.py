@@ -316,7 +316,7 @@ def _spawn_hub(target) -> int:
     creation = 0
     if sys.platform == "win32":
         creation = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
-    p = subprocess.Popen([exe, "hub"], cwd=str(target), creationflags=creation,
+    p = subprocess.Popen([exe, "hub"], cwd=str(target), creationflags=creation,  # noqa: S603
                          close_fds=True)
     return p.pid
 

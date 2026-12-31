@@ -123,8 +123,8 @@ def _taskkill_tree(pid: int) -> None:
     避免把无关的祖先/兄弟进程卷进来。
     """
     with contextlib.suppress(Exception):
-        subprocess.run(
-            ["taskkill", "/F", "/PID", str(pid)],
+        subprocess.run(  # noqa: S603
+            ["taskkill", "/F", "/PID", str(pid)],  # noqa: S607
             capture_output=True, timeout=15,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
