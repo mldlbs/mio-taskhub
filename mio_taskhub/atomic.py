@@ -1,7 +1,7 @@
-# -*- coding: utf-8 -*-
 """Atomic small-file writes (temp file + fsync + replace)."""
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import uuid
@@ -26,14 +26,10 @@ def atomic_write_bytes(path: Path, data: bytes, *, mode: int = 0o600) -> None:
         os.replace(tmp, path)
     except Exception:
         if fd is not None:
-            try:
+            with contextlib.suppress(OSError):
                 os.close(fd)
-            except OSError:
-                pass
-        try:
+        with contextlib.suppress(OSError):
             tmp.unlink()
-        except OSError:
-            pass
         raise
 
 

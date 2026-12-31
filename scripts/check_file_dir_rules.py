@@ -54,12 +54,12 @@ COMPONENT = re.compile(r'^[A-Z][A-Za-z0-9]*$')
 VERSION_STYLE = re.compile(r'^(?:new|final)\d*(?:[-_].*)?$|(?:^|[-_])(?:new|final)\d*$', re.I)
 FORBIDDEN = {'common', 'misc', 'temp'}
 CODE_SUFFIXES = {'.py', '.js', '.jsx', '.ts', '.tsx'}
-# 这些是跨层通用名：api（HTTP 客户端/路由）、constants（域常量）、
-# events（事件总线/REST）、extract（域提取器）、insights（引擎/REST）、
+# 这些是跨层通用名：api（HTTP 客户端/路由）、approval_gap（路由层与核心引擎层）、
+# constants（域常量）、events（事件总线/REST）、extract（域提取器）、insights（引擎/REST）、
 # mio_runtime（适配器/REST）、models（分域 ORM）、noise（已文档化的前后端口径镜像）、
 # seed（分域播种）。同名不等于重复职责，按层豁免；新出现的其他同名仍拦。
 LAYERED_STEMS = {
-    'api', 'constants', 'events', 'extract', 'insights',
+    'api', 'approval_gap', 'constants', 'events', 'extract', 'insights',
     'mio_runtime', 'models', 'noise', 'seed',
 }
 

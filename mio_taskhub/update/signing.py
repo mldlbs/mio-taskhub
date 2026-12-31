@@ -1,10 +1,8 @@
-# -*- coding: utf-8 -*-
 """Update manifest signature verification (Ed25519)."""
 from __future__ import annotations
 
 import base64
 import os
-from typing import Optional
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
@@ -28,7 +26,7 @@ def configured_public_key() -> str:
 
 
 def verify_bytes(raw: bytes, signature_b64: str,
-                 public_key_b64: Optional[str] = None) -> None:
+                 public_key_b64: str | None = None) -> None:
     key_b64 = (public_key_b64 if public_key_b64 is not None
                else configured_public_key()).strip()
     if not key_b64:
@@ -47,7 +45,6 @@ def verify_bytes(raw: bytes, signature_b64: str,
 
 
 def sign_bytes(raw: bytes, private_key_b64: str) -> str:
-    from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
     try:
         seed = base64.b64decode(private_key_b64.strip(), validate=True)

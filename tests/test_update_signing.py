@@ -4,7 +4,7 @@ import json
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from mio_taskhub.update.signing import sign_bytes, verify_bytes
+from mio_taskhub.update.signing import SignatureError, sign_bytes, verify_bytes
 from mio_taskhub.update.source import GitHubReleaseSource, SourceError
 
 
@@ -37,7 +37,7 @@ def test_sign_and_verify_roundtrip(keypair):
     raw = json.dumps(MANIFEST).encode()
     sig = sign_bytes(raw, seed)
     verify_bytes(raw, sig, pub)
-    with pytest.raises(Exception):
+    with pytest.raises(SignatureError):
         verify_bytes(raw + b" ", sig, pub)
 
 

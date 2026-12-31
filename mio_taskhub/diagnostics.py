@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Redacted diagnostic bundle for mio-taskhub.
 
 Never include tokens, secrets, cookies, task descriptions, or full log lines
@@ -12,7 +11,7 @@ import re
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any
 
 SENSITIVE_KEY = re.compile(
     r"(?i)(token|secret|password|passwd|authorization|cookie|api[_-]?key|"
@@ -49,10 +48,10 @@ def redact(value: Any) -> Any:
     return value
 
 
-def _db_stats(db_path: Path) -> Dict[str, Any]:
+def _db_stats(db_path: Path) -> dict[str, Any]:
     if not db_path.exists():
         return {"exists": False}
-    stats: Dict[str, Any] = {"exists": True}
+    stats: dict[str, Any] = {"exists": True}
     try:
         conn = sqlite3.connect(f"file:{db_path.as_posix()}?mode=ro", uri=True)
         tables = {r[0] for r in conn.execute(
@@ -91,9 +90,9 @@ def _tail_log(log_path: Path, lines: int) -> list:
         return [f"log_read_error: {redact(str(exc))[:200]}"]
 
 
-def collect(db_path: Optional[Path] = None,
-            log_path: Optional[Path] = None,
-            lines: int = 50) -> Dict[str, Any]:
+def collect(db_path: Path | None = None,
+            log_path: Path | None = None,
+            lines: int = 50) -> dict[str, Any]:
     from mio_taskhub.version import __version__
     home = Path(os.path.expanduser("~/.mio_taskhub"))
     db = db_path or Path(os.environ.get("MIO_TASKHUB_DB", home / "taskhub.db"))

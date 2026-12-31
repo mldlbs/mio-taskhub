@@ -12,10 +12,7 @@ from mio_taskhub.update.apply import recover_residual as _recover
 
 def write_runtime_state(version: str, port: int, path=None) -> None:
     """成功启动后写 sentinel（apply 进程据此判定"健康"）。"""
-    if path:
-        p = Path(path)
-    else:
-        p = env_path("MIO_UPDATE_STATE_PATH", default_runtime_path())
+    p = Path(path) if path else env_path("MIO_UPDATE_STATE_PATH", default_runtime_path())
     try:
         p.parent.mkdir(parents=True, exist_ok=True)
         atomic_write_text(p, json.dumps({

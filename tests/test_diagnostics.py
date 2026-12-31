@@ -16,7 +16,7 @@ def test_redact_nested_secrets(monkeypatch):
     assert "supersecrettoken123" not in text
     assert "Bearer abcdef" not in text
     assert "sk-abcdefgh1234" not in text
-    assert out["nested"]["ok"] if "ok" in out["nested"] else True
+    assert out["nested"].get("ok", True)
     assert out["list"][1]["password"] == "***"
 
 

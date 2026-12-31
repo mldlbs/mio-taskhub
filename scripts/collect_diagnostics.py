@@ -1,8 +1,8 @@
-# -*- coding: utf-8 -*-
 """Collect a redacted diagnostics JSON for issue reports."""
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import sys
@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from mio_taskhub.diagnostics import collect  # noqa: E402
+from mio_taskhub.diagnostics import collect
 
 
 def main() -> int:
@@ -28,10 +28,8 @@ def main() -> int:
     out = Path(args.out)
     out.write_text(json.dumps(data, ensure_ascii=False, indent=2),
                    encoding="utf-8")
-    try:
+    with contextlib.suppress(OSError):
         os.chmod(out, 0o600)
-    except OSError:
-        pass
     print(f"wrote {out} (redacted)")
     return 0
 

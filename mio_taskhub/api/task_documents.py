@@ -13,8 +13,8 @@ from fastapi.responses import FileResponse
 from sqlmodel import Session, select
 
 from mio_taskhub import path_guard
-from mio_taskhub.atomic import atomic_write_text
 from mio_taskhub.admin_guard import require_admin
+from mio_taskhub.atomic import atomic_write_text
 from mio_taskhub.db import get_session
 from mio_taskhub.doc_paths import DOC_KINDS, doc_path_of, existing_doc_kinds, merge_doc_paths, sync_legacy_fields
 from mio_taskhub.events import emit_event

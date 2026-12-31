@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Sign dist/latest.json with the updater Ed25519 key.
 
 Key file: base64 raw 32-byte seed (default ~/.mio_taskhub/update-signing.key).
@@ -15,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from mio_taskhub.update.signing import SignatureError, sign_bytes  # noqa: E402
+from mio_taskhub.update.signing import SignatureError, sign_bytes
 
 
 def main() -> int:

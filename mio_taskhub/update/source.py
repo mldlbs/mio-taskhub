@@ -10,7 +10,9 @@ import urllib.request
 
 from mio_taskhub.update.manifest import UpdateManifest, manifest_from_dict
 from mio_taskhub.update.signing import (
-    SignatureError, configured_public_key, verify_bytes,
+    SignatureError,
+    configured_public_key,
+    verify_bytes,
 )
 
 DEFAULT_BASE = "https://github.com/mldlbs/mio-taskhub"

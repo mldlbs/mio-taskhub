@@ -28,7 +28,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from mio_taskhub.atomic import atomic_write_text
-
 from mio_taskhub.scheduling.scheduler import Scheduler
 
 logger = logging.getLogger("mio_taskhub.mio_runtime")

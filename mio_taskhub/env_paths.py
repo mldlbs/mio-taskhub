@@ -1,17 +1,15 @@
-# -*- coding: utf-8 -*-
 """Fail-closed path resolution for environment overrides."""
 from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Union
 
 
 class EnvPathError(ValueError):
     """Invalid path supplied through an environment variable."""
 
 
-def env_path(name: str, default: Union[str, Path],
+def env_path(name: str, default: str | Path,
              *, allow_relative: bool = False) -> Path:
     raw = os.environ.get(name)
     if raw is None or not raw.strip():

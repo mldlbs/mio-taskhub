@@ -7,7 +7,7 @@
 三类检查：
   1. security：Ruff S 子集（硬编码凭据/不安全哈希/SQL 注入/URL scheme/subprocess），
      按规则计数与基线比较。
-  2. cycles：AST 扫描 mio_taskhub 包的模块级 import 环，按规范化模块对与基线比较。
+  2. cycles：AST 扫描 mio_taskhub 包的 import 环（含函数内延迟导入），按规范化模块对与基线比较。
   3. types：仅对相对 merge-base 新增的 .py 文件跑 mypy（--follow-imports=skip），
      存量文件不查（480 处历史错误不翻旧账）。
 

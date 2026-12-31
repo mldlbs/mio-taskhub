@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Generate a new Ed25519 updater signing keypair.
 
 Writes the private seed (base64) to the key file and prints the public key.
@@ -8,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import contextlib
 import os
 import sys
 from pathlib import Path
@@ -35,10 +35,8 @@ def main() -> int:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(base64.b64encode(seed).decode("ascii") + "\n",
                     encoding="ascii")
-    try:
+    with contextlib.suppress(OSError):
         os.chmod(path, 0o600)
-    except OSError:
-        pass
     print(base64.b64encode(pub).decode("ascii"))
     return 0
 
